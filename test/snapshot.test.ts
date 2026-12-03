@@ -30,6 +30,16 @@ describe('toolSetSnapshot', () => {
     assert.deepEqual(snapshot, JSON.parse(JSON.stringify(snapshot)))
   })
 
+  it('carries a skill\'s activation: a change of activation alone changes the snapshot', async () => {
+    const doc = structuredClone(petstore)
+    doc['x-agent'].skills[1].activation = 'opt-in'
+    const optIn = toolSetSnapshot(await load(doc))
+    assert.deepEqual(optIn.skills[1], { name: 'editing', description: 'Use create_pet only when asked.', digest: digestOf('Use create_pet only when asked.'), activation: 'opt-in' })
+    assert.notDeepEqual(optIn, toolSetSnapshot(await load(petstore)))
+    doc['x-agent'].skills[1].activation = 'always'
+    assert.equal(toolSetSnapshot(await load(doc)).skills[1].activation, 'always')
+  })
+
   it('carries each tool\'s effective security', async () => {
     const entrySecurity = [{ apiKey: [] }, { oauth2: ['items:admin'] }]
     const snapshot = toolSetSnapshot(await load({
