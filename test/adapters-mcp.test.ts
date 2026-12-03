@@ -91,6 +91,13 @@ describe('mcp adapter over a tool set (in-memory, 2025 era)', () => {
     await assert.rejects(client.readResource({ uri: 'skill://obs/../obs/SKILL.md' }), (err: any) => err.code === -32602)
     await assert.rejects(client.readResource({ uri: 'skill://obs/templates/missing.json' }), (err: any) => err.code === -32602)
   })
+  it('lists a skill\'s activation in its skills/list frontmatter', async () => {
+    const base = await load(petstore, { fetch: fetchFn })
+    const skill = { name: 'opt', description: 'Opt.', body: 'Do it.', digest: 'sha256:x', activation: 'opt-in' as const }
+    const { client } = await inMemory({ ...base, skills: [skill] })
+    const listed = await client.request({ method: 'skills/list', params: {} }, SkillsList)
+    assert.deepEqual(listed.skills[0].frontmatter, { name: 'opt', description: 'Opt.', metadata: { activation: 'opt-in' } })
+  })
   it('reads a skill\'s own SKILL.md before any attached resource at the same uri', async () => {
     const base = await load(petstore, { fetch: fetchFn })
     // skill `a`'s file x/SKILL.md has the uri of the SKILL.md of a caller's skill named `a/x`.

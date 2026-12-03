@@ -27,6 +27,14 @@ describe('resolveSkills', () => {
     assert.equal(skills[1].digest, digestOf('# A\n\nDo this.'))
     assert.equal(skills[1].error, undefined)
   })
+  it('copies activation, and leaves it absent otherwise', async () => {
+    const skills = await resolveSkills([
+      { name: 'a', description: 'A.', activation: 'opt-in' },
+      { name: 'b', description: 'B.' }
+    ], 'en', base, fetchBody)
+    assert.equal(skills[0].activation, 'opt-in')
+    assert.equal('activation' in skills[1], false)
+  })
   it('resolves a localized link and an absolute one', async () => {
     const skills = await resolveSkills([
       { name: 'b', description: 'd', href: { en: 'agents/skills/b.en.md', fr: 'agents/skills/b.fr.md' } },
@@ -91,6 +99,15 @@ describe('renderSkillFile', () => {
     assert.deepEqual(file.frontmatter, { name: 'workflow', description: 'Say "hi": now' })
     assert.equal(file.size, Buffer.byteLength(file.text))
     assert.equal(file.digest, 'sha256:' + createHash('sha256').update(file.text).digest('hex'))
+  })
+  it('carries activation in one metadata block, alone or with tools', () => {
+    const only = renderSkillFile({ name: 'a', description: 'D.', body: 'B.', digest: digestOf('B.'), activation: 'opt-in' })
+    assert.deepEqual(only.frontmatter, { name: 'a', description: 'D.', metadata: { activation: 'opt-in' } })
+    assert.ok(only.text.includes('metadata:\n  activation: "opt-in"\n---'))
+    const both = renderSkillFile({ name: 'a', description: 'D.', body: 'B.', digest: digestOf('B.'), tools: ['t1', 't2'], activation: 'always' })
+    assert.deepEqual(both.frontmatter, { name: 'a', description: 'D.', metadata: { tools: 't1 t2', activation: 'always' } })
+    assert.ok(both.text.includes('metadata:\n  tools: "t1 t2"\n  activation: "always"\n---'))
+    assert.equal(both.text.split('metadata:').length, 2)
   })
   it('drops an attached resource at SKILL.md and a duplicate path, without throwing', () => {
     const file = renderSkillFile({

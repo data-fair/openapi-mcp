@@ -57,7 +57,8 @@ export const rootSchema: JsonSchema = {
           description: shortLocalized,
           href: localized,
           body: localized,
-          tools: { type: 'array', items: { type: 'string' } }
+          tools: { type: 'array', items: { type: 'string' } },
+          activation: { type: 'string', enum: ['always', 'opt-in'] }
         }
       }
     }

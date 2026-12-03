@@ -32,6 +32,7 @@ x-agent:
       description: How to publish an article. Use it before calling publish_article.
       href: agents/skills/publishing.md
       tools: [update_article, publish_article]
+      activation: opt-in
 ```
 
 `skills` are Agent Skills. `description` (localized, at most 1024 characters) is always shown: in
@@ -39,7 +40,9 @@ the MCP instructions, or in `skills/list` for a client that lists skills itself.
 or a markdown file linked by `href` (localized; relative to the URL the document was fetched from,
 or to `servers[0].url`). `href` and `body` exclude each other; with neither, the description is
 the body, and a linked file's frontmatter is ignored. `tools` adds a `Tools:` line; a skill keeps
-only the tools that were built, and goes when none was (or when `toolsForScopes` keeps none). `name` follows the Agent Skills
+only the tools that were built, and goes when none was (or when `toolsForScopes` keeps none). `activation` (`always` | `opt-in`) is carried as the skill's `metadata.activation`, in its SKILL.md and
+its `skills/list` entry: a consumer offers an `opt-in` skill only on request. Absent means `always` for consumers;
+openapi-mcp adds no default. `name` follows the Agent Skills
 format: `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 64 characters.
 
 A caller may append skills of its own to the `ToolSet` it hands to the adapter. Such a `Skill` can carry

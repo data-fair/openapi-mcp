@@ -125,6 +125,8 @@ export interface AgentSkill {
   href?: Localized
   body?: Localized
   tools?: string[]
+  /** `opt-in`: a consumer offers the skill only on request; absent means `always` */
+  activation?: 'always' | 'opt-in'
 }
 
 export interface AgentRoot {
@@ -259,6 +261,8 @@ export interface Skill {
   /** why a linked body could not be read; the skill stays listed and its resource read reports it */
   error?: string
   tools?: string[]
+  /** `opt-in`: a consumer offers the skill only on request; absent means `always` (never defaulted here) */
+  activation?: 'always' | 'opt-in'
   /** files served next to SKILL.md; a caller appends them, the document's skills have none */
   resources?: SkillResource[]
 }

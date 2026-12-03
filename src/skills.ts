@@ -66,7 +66,7 @@ export async function resolveSkills (skills: AgentSkill[] | undefined, locale: s
       text = (localize(skill.body, locale) ?? description).trim()
     }
     const body = text === undefined ? '' : withTools(text, skill.tools)
-    out.push({ name: skill.name, description, body, digest: digestOf(body), tools: skill.tools, ...(error ? { error } : {}) })
+    out.push({ name: skill.name, description, body, digest: digestOf(body), tools: skill.tools, ...(skill.activation ? { activation: skill.activation } : {}), ...(error ? { error } : {}) })
   }
   return out
 }
@@ -102,7 +102,7 @@ export interface SkillResourceFile {
 
 export interface SkillFile {
   uri: string
-  frontmatter: { name: string, description: string, metadata?: { tools: string } }
+  frontmatter: { name: string, description: string, metadata?: { tools?: string, activation?: 'always' | 'opt-in' } }
   text: string
   /** `sha256:` + 64 lowercase hex over `text`'s UTF-8 bytes */
   digest: string
@@ -116,9 +116,12 @@ export function renderSkillFile (skill: Skill): SkillFile {
   // `metadata.tools` (Agent Skills' string map): which tools the procedure drives, so a host can hide a
   // skill whose tools a caller filtered out without reading its body.
   const tools = skill.tools?.length ? skill.tools.join(' ') : undefined
-  const frontmatter = { name: skill.name, description: skill.description, ...(tools ? { metadata: { tools } } : {}) }
+  // `metadata.activation`: `opt-in` skills are offered by a consumer only on request; absent is read as `always`.
+  const metadata = tools || skill.activation ? { ...(tools ? { tools } : {}), ...(skill.activation ? { activation: skill.activation } : {}) } : undefined
+  const frontmatter = { name: skill.name, description: skill.description, ...(metadata ? { metadata } : {}) }
+  const metadataYaml = metadata ? `metadata:\n${tools ? `  tools: ${JSON.stringify(tools)}\n` : ''}${skill.activation ? `  activation: ${JSON.stringify(skill.activation)}\n` : ''}` : ''
   // JSON.stringify yields a valid double-quoted YAML scalar; the name needs no quoting by its pattern.
-  const text = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n${tools ? `metadata:\n  tools: ${JSON.stringify(tools)}\n` : ''}---\n\n${skill.body}\n`
+  const text = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n${metadataYaml}---\n\n${skill.body}\n`
   const bytes = Buffer.from(text, 'utf8')
   // A file at SKILL.md would shadow the skill itself, a repeated path its first file: both dropped.
   const seen = new Set<string>(['SKILL.md'])
