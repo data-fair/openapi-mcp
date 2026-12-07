@@ -281,11 +281,12 @@ describe('a form call carries the revision its preview was computed on', () => {
     const before = await text()
     const r = await callTool('form_setFieldValue', save, { 'data-fair/preview-revision': revision })
     assert.equal(r.isError, true)
-    assert.match(r.content[0].text, new RegExp(STALE.replace(/[;]/g, '.')))
+    assert.equal(r.content[0].text, STALE)
     assert.equal(await text(), before)
     assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
     const saveForm = await callTool('form_saveForm', { form: 'item', id: 'i1' }, { 'data-fair/preview-revision': revision })
     assert.equal(saveForm.isError, true)
+    assert.equal(saveForm.content[0].text, STALE)
     assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
   })
 

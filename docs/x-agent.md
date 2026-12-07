@@ -315,8 +315,11 @@ call's arguments for a fact (the label is read). A preview that fails neither bl
 call. A failed `label` or `live` read leaves its field out of the result; a failed `before` read, or a
 call the write tool would refuse, is an `isError` result, since the change cannot be stated.
 
-The preview and the write are two requests: a change made by someone else between them is not seen,
-as with checked labels. A preview informs an approval, it is not a precondition on the write.
+For a plain write, the preview and the write are two requests: a change made by someone else
+between them is not seen, as with checked labels, and the preview informs an approval without being
+a precondition on the write. For a form call it is one: a call that can store, sent back with the
+preview's `revision`, is refused when the session changed since (see
+[editor tool groups](./editor-tool-groups.md#change-preview)).
 
 ## Loading
 
