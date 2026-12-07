@@ -71,6 +71,27 @@ export async function readField (read: ResolvedOperation, pathParams: Record<str
   return { value: field ? valueAt(body, field) : body }
 }
 
+/** `readField` for the reads of one preview: those naming the same operation and parameters share one request. */
+export type SharedReader = (read: ResolvedOperation, pathParams: Record<string, unknown>, field: string | undefined) => Promise<{ value: unknown } | { error: string }>
+
+/**
+ * A reader for the several reads of one preview (label, before, live): two of them often name the
+ * same GET, and two identical concurrent requests can be held behind each other by a cache lock.
+ * Each caller gets its own copy of the value.
+ */
+export function sharedReader (ctx: CallContext | undefined, fetchFn: typeof fetch, baseUrl: string): SharedReader {
+  const bodies = new Map<string, Promise<{ value: unknown } | { error: string }>>()
+  return (read, pathParams, field) => {
+    const key = `${read.operationId}:${JSON.stringify(pathParams)}`
+    let body = bodies.get(key)
+    if (!body) {
+      body = readField(read, pathParams, undefined, ctx, fetchFn, baseUrl)
+      bodies.set(key, body)
+    }
+    return body.then(r => 'error' in r ? r : { value: structuredClone(field ? valueAt(r.value, field) : r.value) })
+  }
+}
+
 const lastKey = (pointer: string) => pointerKeys(pointer).at(-1) ?? 'label'
 
 /**

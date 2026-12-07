@@ -140,3 +140,72 @@ test('an edit of one scalar item is a value change at its index', () => {
   const r = diffValues({ l: [1, 2, 3] }, { l: [1, 5, 3] })
   assert.deepEqual(r.changes, [{ path: '/l/1', kind: 'value', before: 2, after: 5 }])
 })
+
+/** page elements, as a portals page schema has them: a oneOf of blocks told apart by a const `type` */
+const PAGE = {
+  type: 'object',
+  properties: {
+    elements: { title: 'Elements', type: 'array', items: { $ref: '#/$defs/element' } }
+  },
+  $defs: {
+    element: { oneOf: [{ $ref: '#/$defs/element-title' }, { $ref: '#/$defs/element-text' }, { $ref: '#/$defs/element-tabs' }] },
+    'element-title': {
+      type: 'object',
+      title: 'TitleElement',
+      properties: {
+        type: { const: 'title' },
+        content: { type: 'string', title: 'Title text' },
+        titleSize: { type: 'string', title: 'Title size', oneOf: [{ const: 'h2', title: 'Very large' }, { const: 'h3', title: 'Large' }] }
+      }
+    },
+    'element-text': {
+      type: 'object',
+      title: 'TextElement',
+      properties: { type: { const: 'text' }, content: { type: 'string', title: 'Text content' } }
+    },
+    'element-tabs': {
+      type: 'object',
+      title: 'TabsElement',
+      properties: {
+        type: { const: 'tabs' },
+        tabs: { type: 'array', items: { type: 'object', properties: { title: { type: 'string', title: 'Tab title' }, children: { type: 'array', items: { $ref: '#/$defs/element' } } } } }
+      }
+    }
+  }
+}
+
+test('a field under a oneOf takes its title from the branch its value matches', () => {
+  const before = {
+    elements: [
+      { type: 'title', content: 'Hello', titleSize: 'h2' },
+      { type: 'text', content: 'one' },
+      { type: 'tabs', tabs: [{ title: 'A', children: [{ type: 'text', content: 'inner' }] }] }
+    ]
+  }
+  const after = structuredClone(before)
+  after.elements[0].titleSize = 'h3'
+  after.elements[1].content = 'two'
+  ;(after.elements[2] as any).tabs[0].children[0].content = 'inner two'
+  const r = diffValues(before, after, PAGE)
+  assert.deepEqual(r.changes.map(c => [c.path, c.title]), [
+    ['/elements/0/titleSize', 'Title size'],
+    ['/elements/1/content', 'Text content'],
+    ['/elements/2/tabs/0/children/0/content', 'Text content']
+  ])
+})
+
+test('without a const, the title is from the first branch the value validates against', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      v: {
+        oneOf: [
+          { type: 'object', required: ['url'], properties: { url: { type: 'string' }, label: { type: 'string', title: 'Link label' } } },
+          { type: 'object', required: ['file'], properties: { file: { type: 'string' }, label: { type: 'string', title: 'File label' } } }
+        ]
+      }
+    }
+  }
+  const r = diffValues({ v: { file: 'f', label: 'a' } }, { v: { file: 'f', label: 'b' } }, schema)
+  assert.deepEqual(r.changes, [{ path: '/v/label', title: 'File label', kind: 'value', before: 'a', after: 'b' }])
+})

@@ -1,3 +1,4 @@
+import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import type { JsonSchema } from '../types.ts'
 import type { Change, ChangePreview } from './types.ts'
 
@@ -111,51 +112,105 @@ interface Resolved { title?: string, readOnly?: boolean, props: Record<string, J
 
 const MAX_DEPTH = 12
 
+const deref = (s: unknown, root: JsonSchema | undefined): unknown => {
+  if (!isObject(s) || typeof s.$ref !== 'string' || !s.$ref.startsWith('#/') || !root) return undefined
+  let target: unknown = root
+  for (const seg of s.$ref.slice(2).split('/')) target = isObject(target) ? target[seg.replaceAll('~1', '/').replaceAll('~0', '~')] : undefined
+  return target
+}
+
+/** the `const` a branch fixes for the value itself (`.`) and for its properties, through $ref and allOf */
+function constsOf (s: unknown, root: JsonSchema | undefined, depth = 0, out = new Map<string, unknown>()): Map<string, unknown> {
+  if (!isObject(s) || depth > MAX_DEPTH) return out
+  if ('const' in s) out.set('.', s.const)
+  if (isObject(s.properties)) {
+    for (const [k, p] of Object.entries(s.properties)) {
+      const own = isObject(p) && 'const' in p ? p : deref(p, root)
+      if (isObject(own) && 'const' in own) out.set(k, own.const)
+    }
+  }
+  const target = deref(s, root)
+  if (target) constsOf(target, root, depth + 1, out)
+  if (Array.isArray(s.allOf)) for (const b of s.allOf) constsOf(b, root, depth + 1, out)
+  return out
+}
+
+const branchAjv = new Ajv2020({ strict: false, allErrors: false, validateFormats: false, logger: false })
+const validators = new WeakMap<object, ValidateFunction | null>()
+
+/** whether a value validates against a branch, local refs resolved against the root's definitions */
+function validates (branch: JsonSchema, value: unknown, root: JsonSchema | undefined): boolean {
+  let validate = validators.get(branch)
+  if (validate === undefined) {
+    try {
+      validate = branchAjv.compile({ $defs: root?.$defs, definitions: root?.definitions, allOf: [branch] })
+    } catch {
+      validate = null
+    }
+    validators.set(branch, validate)
+  }
+  return !!validate?.(value)
+}
+
 /**
- * What the diff needs of a schema (title, readOnly, properties, items), through
- * local $ref, allOf and the branches of oneOf / anyOf (their properties are merged).
+ * The branches of a oneOf / anyOf that describe `value`: those whose `const` values it carries
+ * (a discriminating `type`), else the first it validates against, else all of them.
  */
-function resolve (schemas: JsonSchema[], root: JsonSchema | undefined): Resolved {
+function branchesFor (list: unknown[], value: unknown, root: JsonSchema | undefined): unknown[] {
+  if (value === undefined) return list
+  const fixed = list.map(b => constsOf(b, root))
+  if (fixed.some(c => c.size)) {
+    const matching = list.filter((_, i) => fixed[i].size > 0 && [...fixed[i]].every(([k, c]) =>
+      sameValue(k === '.' ? value : isObject(value) ? value[k] : undefined, c)))
+    if (matching.length) return matching
+  }
+  const first = list.find(b => isObject(b) && validates(b, value, root))
+  return first ? [first] : list
+}
+
+/**
+ * What the diff needs of a schema (title, readOnly, properties, items), through local $ref,
+ * allOf and the branches of oneOf / anyOf: the branches `value` matches when it is given
+ * (branchesFor), else all of them, their properties merged.
+ */
+function resolve (schemas: JsonSchema[], root: JsonSchema | undefined, value?: unknown): Resolved {
   const out: Resolved = { props: {}, items: [] }
   const visit = (s: unknown, depth: number) => {
     if (!isObject(s) || depth > MAX_DEPTH) return
     if (out.title === undefined && typeof s.title === 'string') out.title = s.title
     if (s.readOnly === true) out.readOnly = true
-    if (typeof s.$ref === 'string' && s.$ref.startsWith('#/') && root) {
-      let target: unknown = root
-      for (const seg of s.$ref.slice(2).split('/')) target = isObject(target) ? target[seg.replaceAll('~1', '/').replaceAll('~0', '~')] : undefined
-      visit(target, depth + 1)
-    }
+    const target = deref(s, root)
+    if (target) visit(target, depth + 1)
     if (isObject(s.properties)) {
       for (const [k, v] of Object.entries(s.properties)) if (isObject(v)) (out.props[k] ??= []).push(v)
     }
     if (isObject(s.items)) out.items.push(s.items)
-    for (const key of ['allOf', 'oneOf', 'anyOf']) {
+    if (Array.isArray(s.allOf)) for (const b of s.allOf) visit(b, depth + 1)
+    for (const key of ['oneOf', 'anyOf']) {
       const list = s[key]
-      if (Array.isArray(list)) for (const b of list) visit(b, depth + 1)
+      if (Array.isArray(list)) for (const b of branchesFor(list, value, root)) visit(b, depth + 1)
     }
   }
   for (const s of schemas) visit(s, 0)
   return out
 }
 
-const subSchema = (r: Resolved, key: string, root: JsonSchema | undefined): Resolved | undefined =>
-  r.props[key] ? resolve(r.props[key], root) : undefined
+const subSchema = (r: Resolved, key: string, root: JsonSchema | undefined, value?: unknown): Resolved | undefined =>
+  r.props[key] ? resolve(r.props[key], root, value) : undefined
 
-const itemSchema = (r: Resolved | undefined, root: JsonSchema | undefined): Resolved | undefined =>
-  r && r.items.length ? resolve(r.items, root) : undefined
+const itemSchema = (r: Resolved | undefined, root: JsonSchema | undefined, value?: unknown): Resolved | undefined =>
+  r && r.items.length ? resolve(r.items, root, value) : undefined
 
 /** the value without its readOnly properties, at any depth */
 function strip (v: unknown, r: Resolved | undefined, root: JsonSchema | undefined): unknown {
   if (!r) return v
   if (Array.isArray(v)) {
-    const ir = itemSchema(r, root)
-    return ir ? v.map(x => strip(x, ir, root)) : v
+    return r.items.length ? v.map(x => strip(x, itemSchema(r, root, x), root)) : v
   }
   if (isObject(v)) {
     const out: Record<string, unknown> = {}
     for (const [k, x] of Object.entries(v)) {
-      const kr = subSchema(r, k, root)
+      const kr = subSchema(r, k, root, x)
       if (kr?.readOnly) continue
       out[k] = strip(x, kr, root)
     }
@@ -166,7 +221,7 @@ function strip (v: unknown, r: Resolved | undefined, root: JsonSchema | undefine
 
 /** a value without the readOnly fields of `schema` (a document's root schema), at any depth */
 export const withoutReadOnly = (v: unknown, schema: JsonSchema | undefined): unknown =>
-  schema ? strip(v, resolve([schema], schema), schema) : v
+  schema ? strip(v, resolve([schema], schema, v), schema) : v
 
 /** deep equality of two JSON values, whatever the order of their keys */
 export const sameValue = (a: unknown, b: unknown): boolean => stable(a) === stable(b)
@@ -204,11 +259,12 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
     if (isObject(a) && isObject(b)) {
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
       for (const k of keys) {
-        const ks = s && subSchema(s, k, schema)
-        if (ks?.readOnly) continue
-        const p = `${path}/${escape(k)}`
         const inA = k in a && a[k] !== undefined
         const inB = k in b && b[k] !== undefined
+        // the branch of a oneOf is the one the value after the call matches
+        const ks = s && subSchema(s, k, schema, inB ? b[k] : a[k])
+        if (ks?.readOnly) continue
+        const p = `${path}/${escape(k)}`
         if (inA && inB) walk(a[k], b[k], p, ks)
         else if (inB) {
           fields.added++
@@ -223,9 +279,10 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
       return
     }
     if (Array.isArray(a) && Array.isArray(b)) {
-      const ir = itemSchema(s, schema)
-      const ca = a.map(x => strip(x, ir, schema))
-      const cb = b.map(x => strip(x, ir, schema))
+      // per item: the items of one list can be different branches of a oneOf
+      const ir = (x: unknown) => itemSchema(s, schema, x)
+      const ca = a.map(x => strip(x, ir(x), schema))
+      const cb = b.map(x => strip(x, ir(x), schema))
       const ka = ca.map(stable)
       const kb = cb.map(stable)
       if (ka.length === kb.length && ka.every((k, i) => k === kb[i])) return
@@ -262,7 +319,7 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
           ...(added.cut || removed.cut ? { cut: true as const } : {})
         })
       }
-      for (const [x, y] of edited) walk(ca[x], cb[y], `${path}/${y}`, ir)
+      for (const [x, y] of edited) walk(ca[x], cb[y], `${path}/${y}`, ir(cb[y]))
       return
     }
     if (stable(a) === stable(b)) return
@@ -287,7 +344,7 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
     })
   }
 
-  walk(before, after, '', schema ? resolve([schema], schema) : undefined)
+  walk(before, after, '', schema ? resolve([schema], schema, after ?? before) : undefined)
 
   const changes: Change[] = []
   let size = 0

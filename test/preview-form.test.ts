@@ -127,6 +127,21 @@ describe('preview_change over form sessions', () => {
     assert.equal(save.structuredContent.summary.unsavedIncluded, true)
   })
 
+  it('the defaults a form adds on load are neither a change nor a difference with live', async () => {
+    const withDefaults = structuredClone(doc) as any
+    withDefaults.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = {
+      ...ITEM_SCHEMA,
+      properties: { ...ITEM_SCHEMA.properties, fluid: { type: 'boolean', title: 'Full width', default: false }, tags: { type: 'array', items: { type: 'string' } } }
+    }
+    const toolSet = await fixture(withDefaults).open()
+    const save: any = await call(toolSet, 'preview_change', { tool: 'form_saveForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal(save.isError, undefined, save.text)
+    assert.equal(save.structuredContent.summary.noChange, true)
+    assert.equal(save.structuredContent.summary.unsavedIncluded, false)
+    const restore: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: { text: LIVE.text } } })
+    assert.equal(restore.structuredContent.summary.equalsLive, true)
+  })
+
   it('restoring the live content says equalsLive', async () => {
     const toolSet = await fixture().open()
     const r: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: LIVE } })
@@ -199,6 +214,20 @@ describe('preview_change over form sessions', () => {
     assert.equal('equalsLive' in r.structuredContent.summary, false)
     assert.equal(r.structuredContent.target.draft, true)
     assert.equal(r.structuredContent.summary.noChange, true)
+  })
+
+  it('reads once when label and live name the same operation', async () => {
+    const shared = structuredClone(doc) as any
+    shared.paths['/items/{id}/draft'].put['x-agent'].editor.label = { operation: 'readLive', field: '/title' }
+    const f = fixture(shared)
+    const toolSet = await f.open()
+    await call(toolSet, 'form_getData', { form: 'item', id: 'i1' })
+    f.calls.length = 0
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'x' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.target.label, 'Item one')
+    assert.equal(r.structuredContent.summary.equalsLive, false)
+    assert.deepEqual(f.calls.map(c => `${c.method} ${new URL(c.url).pathname}`), ['GET /v1/items/i1'])
   })
 
   it('the reads carry the call\'s context', async () => {

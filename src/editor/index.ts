@@ -3,7 +3,7 @@ import { buildSessionSpec, createSchemaRegistry, type EditorContext } from './se
 import { bridgeTool, formPreviewSource, isReadOnlyFormTool, neutralText, FORM_ARG, FORM_PREFIX, type EditorForm, type FormTool } from './bridge.ts'
 import { uncheckedLine } from './server-copy.ts'
 import { localize } from '../localize.ts'
-import { readField } from '../labels.ts'
+import { sharedReader, type SharedReader } from '../labels.ts'
 import { diffValues, sameValue, withoutReadOnly } from '../preview/diff.ts'
 import type { PreviewSource } from '../preview/tool.ts'
 import type { EditorOperations, EditorRead } from './operations.ts'
@@ -18,6 +18,16 @@ const SENTINEL = 'FORMTITLESENTINEL'
  * flag on the session would give one call's line to another.
  */
 const uncheckedCall = new AsyncLocalStorage<{ unchecked: boolean }>()
+
+/** A document as the session's form would hold it, else as it is (an older package, a value it cannot load). */
+function normalized (session: any, value: unknown): unknown {
+  if (typeof session.normalize !== 'function') return value
+  try {
+    return session.normalize(value)
+  } catch {
+    return value
+  }
+}
 
 const STUB_SPEC = {
   load: () => ({}),
@@ -82,12 +92,12 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
       })
     }
     // A declared read of the target, with the call's context; a failed one is no value.
-    const readTarget = async (read: EditorRead | undefined, pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<{ value: unknown } | undefined> => {
+    const readTarget = async (readOnce: SharedReader, read: EditorRead | undefined, pathValues: Record<string, unknown>): Promise<{ value: unknown } | undefined> => {
       if (!read) return undefined
       const own: Record<string, unknown> = {}
       for (const p of read.op.params) if (p.in === 'path') own[p.name] = pathValues[p.name]
       try {
-        const result = await readField(read.op, own, read.field, callCtx, ctx.fetch, ctx.baseUrl)
+        const result = await readOnce(read.op, own, read.field)
         return 'error' in result ? undefined : result
       } catch {
         return undefined
@@ -100,7 +110,9 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
       openWorldHint: op.agent.annotations?.openWorldHint,
       security: op.security,
       async preview (toolName, pathValues, args, callCtx) {
-        const reads = Promise.all([readTarget(ops.label, pathValues, callCtx), readTarget(ops.live, pathValues, callCtx)])
+        // label and live often name one GET: read it once
+        const readOnce = sharedReader(callCtx, ctx.fetch, ctx.baseUrl)
+        const reads = Promise.all([readTarget(readOnce, ops.label, pathValues), readTarget(readOnce, ops.live, pathValues)])
         const session = await openSession(pathValues, callCtx)
         const previewed = await session.preview(toolName, args)
         // the session's own schema: what its form validates, refs and readOnly included
@@ -118,7 +130,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             // conversation of the caller makes the form valid): asking to save, or an auto-save
             // session, may store, so only a call that cannot store in any state says false.
             persists: previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto',
-            ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(live.value, schema)) } : {}),
+            // the live read as the form would hold it: its defaults are not a difference
+            ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(normalized(session, live.value), schema)) } : {}),
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
           },
           changes: diff.changes,

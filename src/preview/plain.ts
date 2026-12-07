@@ -6,7 +6,7 @@
  * is only read, never sent.
  */
 import { buildRequest } from '../request.ts'
-import { readField, type ResolvedLabel } from '../labels.ts'
+import { sharedReader, type ResolvedLabel } from '../labels.ts'
 import { namedRead, type EditorRead } from '../editor/operations.ts'
 import { pointerKeys, schemaAt, type Binding } from '../input.ts'
 import { localize } from '../localize.ts'
@@ -85,10 +85,12 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
   const pathValues: Record<string, unknown> = {}
   for (const b of bindings) if (b.kind === 'path') pathValues[b.apiName] = params[b.toolName]
   const own = (read: EditorRead) => Object.fromEntries(read.op.params.filter(p => p.in === 'path').map(p => [p.name, pathValues[p.name]]))
+  // the label, before and live reads often name one GET: read it once
+  const readOnce = sharedReader(ctx, fetchFn, baseUrl)
   // a read that fails is no value
   const soft = async (read: EditorRead): Promise<{ value: unknown } | undefined> => {
     try {
-      const result = await readField(read.op, own(read), read.field, ctx, fetchFn, baseUrl)
+      const result = await readOnce(read.op, own(read), read.field)
       return 'error' in result ? undefined : result
     } catch {
       return undefined
@@ -96,10 +98,10 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
   }
   const labelOf = labels.find(l => bindings.some(b => b.kind === 'path' && b.toolName === l.target))
   const reading = Promise.all([
-    labelOf ? readField(labelOf.read, { [labelOf.idParam]: params[labelOf.target] }, labelOf.field, ctx, fetchFn, baseUrl).catch(() => undefined) : undefined,
+    labelOf ? readOnce(labelOf.read, { [labelOf.idParam]: params[labelOf.target] }, labelOf.field).catch(() => undefined) : undefined,
     ops.live ? soft(ops.live) : undefined
   ])
-  const current = await readField(ops.before.op, own(ops.before), ops.before.field, ctx, fetchFn, baseUrl)
+  const current = await readOnce(ops.before.op, own(ops.before), ops.before.field)
   if ('error' in current) {
     await reading
     throw new Error(`the current state could not be read (${current.error})`)

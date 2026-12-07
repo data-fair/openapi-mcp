@@ -301,7 +301,9 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
 - `changes`: per JSON pointer, with the field's schema title, in one of three kinds: `text` (a line
   diff, for a string with a newline or longer than 200 characters), `items` (an array: added and
   removed items, matched by equality) and `value` (old and new, no `before` for an addition, no
-  `after` for a removal). `readOnly` schema fields are left out;
+  `after` for a removal). `readOnly` schema fields are left out. Under a `oneOf` / `anyOf`, a field's
+  title is the one of the branch its value matches: the branch whose `const` properties it carries
+  (a discriminating `type`), else the first it validates against;
 - `cut`: the list or one of its entries was capped (1500 characters per change, 6000 for the list;
   the counts still cover everything);
 - `revision` (form previews only): an opaque token of the form session's state the preview was
@@ -313,7 +315,8 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
 What a preview never does: send a request other than a GET, change a session, or take text from the
 call's arguments for a fact (the label is read). A preview that fails neither blocks nor allows the
 call. A failed `label` or `live` read leaves its field out of the result; a failed `before` read, or a
-call the write tool would refuse, is an `isError` result, since the change cannot be stated.
+call the write tool would refuse, is an `isError` result, since the change cannot be stated. Reads
+naming the same operation with the same parameters (`label`, `before`, `live`) are one request.
 
 For a plain write, the preview and the write are two requests: a change made by someone else
 between them is not seen, as with checked labels, and the preview informs an approval without being

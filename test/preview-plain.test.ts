@@ -82,6 +82,16 @@ describe('preview_change over plain PUT and PATCH operations', () => {
     assert.equal(without.tools.find(t => t.name === 'put_thing')!.meta, undefined)
   })
 
+  it('reads once what the label, before and live reads share', async () => {
+    const f = fixture()
+    const ts = await f.open(makeDoc(d => { d.paths['/things/{id}'].put['x-agent'].live = { operation: 'getThing' } }))
+    const r = await preview(ts, { tool: 'put_thing', arguments: { ...base, title: 'Thing one', content: 'new' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.target.label, 'Thing one')
+    assert.equal(r.structuredContent.summary.equalsLive, false)
+    assert.deepEqual(f.calls.map(c => `${c.method} ${new URL(c.url).pathname}`), ['GET /api/things/t1'])
+  })
+
   it('PUT: fields the body cannot carry are not removals', async () => {
     const ts = await fixture().open()
     const r = await preview(ts, { tool: 'put_thing', arguments: { ...base, title: 'Thing one', content: 'new' } })
@@ -193,7 +203,8 @@ describe('preview_change over plain PUT and PATCH operations', () => {
     const ts = await f.open(makeDoc(d => { d.paths['/things/{id}'].put['x-agent'].live = { operation: 'getLive' } }))
     await preview(ts, { tool: 'put_thing', arguments: { ...base, title: 'a', content: 'b' } })
     await preview(ts, { tool: 'patch_thing', arguments: { ...base, content: 'b' } })
-    assert.ok(f.calls.length >= 4)
+    // the label and the before read one GET: getThing and getLive, then getThing
+    assert.equal(f.calls.length, 3)
     assert.deepEqual([...new Set(f.calls.map(c => c.method))], ['GET'])
   })
 })
