@@ -114,7 +114,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
           },
           changes: diff.changes,
-          cut: diff.cut
+          cut: diff.cut,
+          ...(typeof previewed.revision === 'string' ? { revision: previewed.revision } : {})
         }
       },
       async resolve (toolName, pathValues, callCtx) {
@@ -125,9 +126,9 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         if (!ops.read) return tool
         return {
           ...tool,
-          async execute (args) {
+          async execute (args, options) {
             session.uncheckedSave = false
-            const result = await tool.execute(args)
+            const result = await tool.execute(args, options)
             const unchecked = session.uncheckedSave === true
             session.uncheckedSave = false
             if (!unchecked || result.isError) return result

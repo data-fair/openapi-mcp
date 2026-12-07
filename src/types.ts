@@ -243,6 +243,8 @@ export interface CallContext {
   signal?: AbortSignal
   /** opaque caller key partitioning stateful tool groups (editor sessions) */
   identity?: string
+  /** the `_meta` of the MCP request carrying the call, as the client sent it */
+  meta?: Record<string, unknown>
 }
 
 export interface Tool {

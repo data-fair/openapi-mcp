@@ -127,6 +127,16 @@ since the real call decides again when it runs and a shared session may have cha
 for every write of an auto-save session; `false` only for a write without `save` and for
 `form_reloadForm`, which cannot store whatever the session's state.
 
+A save stores what was reviewed: a form preview carries `revision`, the session's state it was
+computed on (`FormSession.revision`: unique to the session, changed by every write, reload and
+completed save, not by a read or a preview). A form tool call whose MCP request carries
+`_meta["data-fair/preview-revision"]` (a string; any other value is ignored) passes it to the
+session: a call that can store (`save` asked, `form_saveForm`, any write of an auto-save session)
+on a session whose revision is another is refused with nothing applied, `the form changed since
+this call was reviewed; call it again`. A draft write runs whatever its revision, and a call
+without one runs as before. The revision is not an argument: the model neither sees nor sets it.
+A caller of `Tool.execute` outside MCP passes it as `ctx.meta`.
+
 The result, its caps and what a preview never does are those of every [change preview](./x-agent.md#change-previews).
 For a form, `target.title` is the form's title, `label` the `editor.label` read and `draft` is set
 when `editor.live` is declared. A call the form tool would refuse, or that the session cannot

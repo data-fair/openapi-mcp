@@ -4,6 +4,9 @@ import { load } from '../src/load.ts'
 import { toolsForScopes } from '../src/scopes.ts'
 import { PREVIEW_META } from '../src/preview/tool.ts'
 import type { ToolSet } from '../src/types.ts'
+import { InMemoryTransport } from '@modelcontextprotocol/server'
+import { Client } from '@modelcontextprotocol/client'
+import { createMcpServer } from '../src/adapters/mcp.ts'
 
 const ITEM_SCHEMA = {
   type: 'object',
@@ -244,5 +247,55 @@ describe('preview_change over form sessions', () => {
     const toolSet = await fixture(secured).open()
     assert.equal(toolsForScopes(toolSet, ['other']).tools.some(t => t.name === 'preview_change'), false)
     assert.equal(toolsForScopes(toolSet, ['items:write']).tools.some(t => t.name === 'preview_change'), true)
+  })
+})
+
+describe('a form call carries the revision its preview was computed on', () => {
+  const STALE = 'the form changed since this call was reviewed; call it again'
+  async function mcp () {
+    const f = fixture()
+    const server = await createMcpServer(await f.open(), { name: 'test', version: '0.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    const client = new Client({ name: 'client', version: '0.0.0' })
+    await client.connect(clientTransport)
+    const callTool = async (name: string, args: Record<string, unknown>, meta?: Record<string, unknown>): Promise<any> =>
+      await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) })
+    const save = { form: 'item', id: 'i1', path: '/text', value: 'a\nb\nc', save: true }
+    const revisionOf = async () => (await callTool('preview_change', { tool: 'form_setFieldValue', arguments: save })).structuredContent.revision
+    const text = async () => JSON.stringify((await callTool('form_getData', { form: 'item', id: 'i1' })).content)
+    return { f, callTool, save, revisionOf, text }
+  }
+
+  it('the preview carries the session revision', async () => {
+    const { revisionOf } = await mcp()
+    const revision = await revisionOf()
+    assert.equal(typeof revision, 'string')
+    assert.equal(await revisionOf(), revision, 'a preview does not change it')
+  })
+
+  it('a stale revision refuses a saving call, the session unchanged', async () => {
+    const { f, callTool, save, revisionOf, text } = await mcp()
+    const revision = await revisionOf()
+    await callTool('form_setFieldValue', { form: 'item', id: 'i1', path: '/title', value: 'B' })
+    const before = await text()
+    const r = await callTool('form_setFieldValue', save, { 'data-fair/preview-revision': revision })
+    assert.equal(r.isError, true)
+    assert.match(r.content[0].text, new RegExp(STALE.replace(/[;]/g, '.')))
+    assert.equal(await text(), before)
+    assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
+    const saveForm = await callTool('form_saveForm', { form: 'item', id: 'i1' }, { 'data-fair/preview-revision': revision })
+    assert.equal(saveForm.isError, true)
+    assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
+  })
+
+  it('the current revision saves, and a value that is not a string is ignored', async () => {
+    const { f, callTool, save, revisionOf } = await mcp()
+    const r = await callTool('form_setFieldValue', save, { 'data-fair/preview-revision': await revisionOf() })
+    assert.equal(r.isError, undefined, r.content[0].text)
+    assert.equal(f.calls.filter(c => c.method === 'PUT').length, 1)
+    const ignored = await callTool('form_setFieldValue', { ...save, value: 'other' }, { 'data-fair/preview-revision': 42 })
+    assert.equal(ignored.isError, undefined, ignored.content[0].text)
+    assert.equal(f.calls.filter(c => c.method === 'PUT').length, 2)
   })
 })

@@ -303,7 +303,12 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
   removed items, matched by equality) and `value` (old and new, no `before` for an addition, no
   `after` for a removal). `readOnly` schema fields are left out;
 - `cut`: the list or one of its entries was capped (1500 characters per change, 6000 for the list;
-  the counts still cover everything).
+  the counts still cover everything);
+- `revision` (form previews only): an opaque token of the form session's state the preview was
+  computed on. A client that approves the call sends it back in the request's
+  `_meta["data-fair/preview-revision"]` (a string; anything else is ignored); a call that can store
+  then refuses, nothing applied, when the session changed since (see
+  [editor tool groups](./editor-tool-groups.md#change-preview)).
 
 What a preview never does: send a request other than a GET, change a session, or take text from the
 call's arguments for a fact (the label is read). A preview that fails neither blocks nor allows the

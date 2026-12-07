@@ -8,6 +8,12 @@ export const PREVIEW_TOOL = 'preview_change'
 /** The `_meta` key a covered write tool carries: `{ tool: PREVIEW_TOOL }`. */
 export const PREVIEW_META = 'data-fair/preview'
 
+/**
+ * The request `_meta` key a form call carries the revision of its preview under (a string): a
+ * call that can store is refused when the session changed since.
+ */
+export const PREVIEW_REVISION_META = 'data-fair/preview-revision'
+
 /** The marker of a write tool `preview_change` covers. */
 export const previewMeta = (): Record<string, unknown> => ({ [PREVIEW_META]: { tool: PREVIEW_TOOL } })
 

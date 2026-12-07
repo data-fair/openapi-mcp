@@ -1,7 +1,7 @@
 import { currentCall } from '../context.ts'
 import { granted } from '../scopes.ts'
 import { localize } from '../localize.ts'
-import { previewMeta, type PreviewSource } from '../preview/tool.ts'
+import { previewMeta, PREVIEW_REVISION_META, type PreviewSource } from '../preview/tool.ts'
 import type { ChangePreview } from '../preview/types.ts'
 import type { CallContext, JsonSchema, ResolvedParam, SecurityRequirement, Tool, ToolAnnotations, ToolResult } from '../types.ts'
 
@@ -10,7 +10,8 @@ export interface FormTool {
   name: string
   description: string
   inputSchema?: JsonSchema
-  execute (args?: Record<string, unknown>): Promise<{ content?: { type: string, text?: string }[], isError?: boolean }>
+  /** `options.revision`: the session revision the call's preview was computed on */
+  execute (args?: Record<string, unknown>, options?: { revision?: string }): Promise<{ content?: { type: string, text?: string }[], isError?: boolean }>
 }
 
 /** The prefix of every form tool of a document: one group, whatever the number of editor operations. */
@@ -230,7 +231,10 @@ export function bridgeTool (descriptor: FormTool, forms: EditorForm[], locale?: 
         // credentials captured when the session was opened may have expired.
         return await currentCall.run(ctx, async () => {
           const session = await form.resolve(descriptor.name, pathValues, ctx)
-          return toToolResult(await session.execute(rest))
+          // The revision its preview was computed on, from the request's _meta, never from the
+          // arguments: the model neither sees nor sets it. Anything but a string is ignored.
+          const revision = ctx?.meta?.[PREVIEW_REVISION_META]
+          return toToolResult(await session.execute(rest, typeof revision === 'string' ? { revision } : undefined))
         })
       } catch (err) {
         // A failed open — schema fetch, document load, a compile error — is a datum the

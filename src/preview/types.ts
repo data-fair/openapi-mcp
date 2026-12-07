@@ -14,6 +14,8 @@ export interface ChangePreview {
   changes: Change[]
   /** the list or one of its entries was capped */
   cut: boolean
+  /** form previews only: opaque token of the session state, sent back in the call's _meta["data-fair/preview-revision"] */
+  revision?: string
 }
 
 export type Change =
