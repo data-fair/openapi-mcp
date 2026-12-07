@@ -140,8 +140,12 @@ A caller of `Tool.execute` outside MCP passes it as `ctx.meta`.
 The result, its caps and what a preview never does are those of every [change preview](./x-agent.md#change-previews).
 For a form, `target.title` is the form's title, `label` the `editor.label` read and `draft` is set
 when `editor.live` is declared. The server copy a save is measured against, and the live read
-`equalsLive` compares with, are taken as the form holds a document (`FormSession.normalize`): the
-defaults the form adds on load and the empty lists it drops are not changes. A call the form tool
+`equalsLive` compares with, are taken as they are, with exactly two changes the form makes when it
+loads a document hidden (`FormSession.normalizeAdditive`): a missing property it fills with its
+schema default, and an empty list it drops. Anything else the load removes or rewrites (a property
+the schema does not allow, a read-only one, an inactive branch's, an empty string, an empty object,
+a null, an empty string replaced by a default) is a change, since the save replaces the document
+with the form's copy. A call the form tool
 would refuse, or that the session cannot preview, is an `isError` result. `preview_change` is offered to a token for the forms its scopes
 grant, like the form tools.
 

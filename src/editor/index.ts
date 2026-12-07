@@ -19,11 +19,14 @@ const SENTINEL = 'FORMTITLESENTINEL'
  */
 const uncheckedCall = new AsyncLocalStorage<{ unchecked: boolean }>()
 
-/** A document as the session's form would hold it, else as it is (an older package, a value it cannot load). */
+/**
+ * A document with the defaults the session's form adds on load and without the empty lists it
+ * drops, nothing else changed; else as it is (an older package, a value it cannot load).
+ */
 function normalized (session: any, value: unknown): unknown {
-  if (typeof session.normalize !== 'function') return value
+  if (typeof session.normalizeAdditive !== 'function') return value
   try {
-    return session.normalize(value)
+    return session.normalizeAdditive(value)
   } catch {
     return value
   }
@@ -130,7 +133,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             // conversation of the caller makes the form valid): asking to save, or an auto-save
             // session, may store, so only a call that cannot store in any state says false.
             persists: previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto',
-            // the live read as the form would hold it: its defaults are not a difference
+            // the defaults the form adds and the empty lists it drops are not a difference with
+            // live; anything else the form would strip from it is
             ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(normalized(session, live.value), schema)) } : {}),
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
           },

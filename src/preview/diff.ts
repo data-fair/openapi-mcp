@@ -135,19 +135,40 @@ function constsOf (s: unknown, root: JsonSchema | undefined, depth = 0, out = ne
   return out
 }
 
-const branchAjv = new Ajv2020({ strict: false, allErrors: false, validateFormats: false, logger: false })
-const validators = new WeakMap<object, ValidateFunction | null>()
+/** a copy without `$id`: a branch that is also one of the definitions compiles without a clash */
+function withoutIds (value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutIds)
+  if (!value || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) if (k !== '$id') out[k] = withoutIds(v)
+  return out
+}
+
+interface BranchValidators { ajv: Ajv2020, defs: Record<string, unknown>, compiled: WeakMap<object, ValidateFunction | null> }
+
+/** per root schema, so that what is compiled goes with its document */
+const validatorsByRoot = new WeakMap<object, BranchValidators>()
 
 /** whether a value validates against a branch, local refs resolved against the root's definitions */
 function validates (branch: JsonSchema, value: unknown, root: JsonSchema | undefined): boolean {
-  let validate = validators.get(branch)
+  const key = root ?? branch
+  let v = validatorsByRoot.get(key)
+  if (!v) {
+    v = {
+      ajv: new Ajv2020({ strict: false, allErrors: false, validateFormats: false, logger: false }),
+      defs: withoutIds({ $defs: root?.$defs, definitions: root?.definitions }) as Record<string, unknown>,
+      compiled: new WeakMap()
+    }
+    validatorsByRoot.set(key, v)
+  }
+  let validate = v.compiled.get(branch)
   if (validate === undefined) {
     try {
-      validate = branchAjv.compile({ $defs: root?.$defs, definitions: root?.definitions, allOf: [branch] })
+      validate = v.ajv.compile({ ...v.defs, allOf: [withoutIds(branch)] })
     } catch {
       validate = null
     }
-    validators.set(branch, validate)
+    v.compiled.set(branch, validate)
   }
   return !!validate?.(value)
 }

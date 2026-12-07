@@ -209,3 +209,18 @@ test('without a const, the title is from the first branch the value validates ag
   const r = diffValues({ v: { file: 'f', label: 'a' } }, { v: { file: 'f', label: 'b' } }, schema)
   assert.deepEqual(r.changes, [{ path: '/v/label', title: 'File label', kind: 'value', before: 'a', after: 'b' }])
 })
+
+test('a branch that is a definition carrying an $id validates, in every document reusing the $id', () => {
+  const rootWith = (fileTitle: string) => {
+    // a bundled document: the branch is the very object of its definition
+    const file = { $id: 'https://schemas.test/file', type: 'object', required: ['file'], properties: { file: { type: 'string' }, label: { type: 'string', title: fileTitle } } }
+    const link = { type: 'object', required: ['url'], properties: { url: { type: 'string' }, label: { type: 'string', title: 'Link label' } } }
+    const other = { type: 'object', required: ['path'], properties: { path: { type: 'string' }, label: { type: 'string', title: 'Other label' } } }
+    return { $defs: { file }, type: 'object', properties: { v: { oneOf: [other, link, file] } } }
+  }
+  const before = { v: { file: 'f', label: 'a' } }
+  const after = { v: { file: 'f', label: 'b' } }
+  assert.deepEqual(diffValues(before, after, rootWith('File label')).changes.map(c => c.title), ['File label'])
+  // another document, the same $id with another content
+  assert.deepEqual(diffValues(before, after, rootWith('Attachment label')).changes.map(c => c.title), ['Attachment label'])
+})

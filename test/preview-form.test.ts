@@ -48,7 +48,7 @@ const doc = {
 
 const LIVE = { title: 'Item one', text: 'live\ntext', updatedAt: 'l1' }
 
-function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void> } = {}) {
+function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void>, live?: Record<string, unknown> } = {}) {
   const calls: { method: string, url: string, cookie: string | null }[] = []
   let draft: Record<string, unknown> = { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
   const fetchFn = (async (input: Request) => {
@@ -62,7 +62,7 @@ function fixture (source: Record<string, unknown> = doc, options: { failReads?: 
     if (input.url.endsWith('/draft')) return json(draft)
     if (options.failReads) return new Response('down', { status: 503 })
     if (input.url.endsWith('/meta')) return json({ name: 'Item one' })
-    return json(LIVE)
+    return json(options.live ?? LIVE)
   }) as unknown as typeof globalThis.fetch
   return { calls, fetchFn, open: () => load(source, { fetch: fetchFn, baseUrl: 'https://api.test/v1' }) }
 }
@@ -140,6 +140,16 @@ describe('preview_change over form sessions', () => {
     assert.equal(save.structuredContent.summary.unsavedIncluded, false)
     const restore: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: { text: LIVE.text } } })
     assert.equal(restore.structuredContent.summary.equalsLive, true)
+  })
+
+  it('a live property the form strips on load is a difference with live', async () => {
+    const closed = structuredClone(doc) as any
+    closed.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = { ...ITEM_SCHEMA, additionalProperties: false }
+    const f = fixture(closed, { live: { ...LIVE, secret: 'only on live' } })
+    const toolSet = await f.open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: { title: LIVE.title, text: LIVE.text } } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.summary.equalsLive, false)
   })
 
   it('restoring the live content says equalsLive', async () => {

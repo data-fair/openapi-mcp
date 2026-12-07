@@ -303,7 +303,9 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
   removed items, matched by equality) and `value` (old and new, no `before` for an addition, no
   `after` for a removal). `readOnly` schema fields are left out. Under a `oneOf` / `anyOf`, a field's
   title is the one of the branch its value matches: the branch whose `const` properties it carries
-  (a discriminating `type`), else the first it validates against;
+  (a discriminating `type`), else the first it validates against. When none matches, or a branch
+  cannot be compiled (a reference outside the root's `$defs` / `definitions`), the titles of all
+  the branches are merged, the first found wins;
 - `cut`: the list or one of its entries was capped (1500 characters per change, 6000 for the list;
   the counts still cover everything);
 - `revision` (form previews only): an opaque token of the form session's state the preview was
