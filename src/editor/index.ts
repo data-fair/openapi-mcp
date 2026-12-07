@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { buildSessionSpec, createSchemaRegistry, type EditorContext } from './session-spec.ts'
 import { bridgeTool, formPreviewSource, isReadOnlyFormTool, neutralText, FORM_ARG, FORM_PREFIX, type EditorForm, type FormTool } from './bridge.ts'
 import { uncheckedLine } from './server-copy.ts'
@@ -10,6 +11,13 @@ import type { CallContext, JsonSchema, Tool } from '../types.ts'
 
 /** Stands for the form title in the bootstrap session's text, then taken out by neutralText. */
 const SENTINEL = 'FORMTITLESENTINEL'
+
+/**
+ * The form tool call in progress, told when its save's answer is not the stored document. Per
+ * call, not per session: a session runs several calls at once (a read during a save), and a
+ * flag on the session would give one call's line to another.
+ */
+const uncheckedCall = new AsyncLocalStorage<{ unchecked: boolean }>()
 
 const STUB_SPEC = {
   load: () => ({}),
@@ -68,7 +76,7 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
     const openSession = (pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<any> => {
       const key = `${callCtx?.identity ?? ''}:${op.toolName}:${pathParams.map(p => String(pathValues[p.name])).join(':')}`
       return store.getOrCreate(key, async () => {
-        const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { created.uncheckedSave = true }) as any)
+        const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { const call = uncheckedCall.getStore(); if (call) call.unchecked = true }) as any)
         await created.open()
         return created
       })
@@ -127,11 +135,10 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         return {
           ...tool,
           async execute (args, options) {
-            session.uncheckedSave = false
-            const result = await tool.execute(args, options)
-            const unchecked = session.uncheckedSave === true
-            session.uncheckedSave = false
-            if (!unchecked || result.isError) return result
+            // the call's own flag: another call of the session may run meanwhile
+            const call = { unchecked: false }
+            const result = await uncheckedCall.run(call, () => tool.execute(args, options))
+            if (!call.unchecked || result.isError) return result
             return { ...result, content: [...(result.content ?? []), { type: 'text', text: uncheckedLine(`${FORM_PREFIX}reloadForm with ${FORM_ARG} "${op.toolName}"`) }] }
           }
         }

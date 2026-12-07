@@ -111,3 +111,31 @@ describe('editor save adopts the server copy', () => {
     assert.doesNotMatch(result.text, /server/)
   })
 })
+
+describe('the unchecked-save line goes to the call that saved', () => {
+  it('a call running while another saves does not take its line', async () => {
+    const inner = server('ack')
+    let during: Promise<any> | undefined
+    const other: { get?: any } = {}
+    const fetchFn = (async (input: Request) => {
+      const res = await inner(input)
+      if (input.method !== 'PUT') return res
+      // another call of the same session starts while the save's answer is being read
+      const body = await res.text()
+      return Object.assign(new Response(body), {
+        text: async () => {
+          during = other.get.execute({ form: 'config', id: 'p' })
+          return body
+        }
+      })
+    }) as unknown as typeof globalThis.fetch
+    const { tools: all } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test' })
+    other.get = all.find(t => t.name === 'form_getData')!
+    const set = all.find(t => t.name === 'form_setFieldValue')!
+    await other.get.execute({ form: 'config', id: 'p' })
+    const saved = await set.execute({ form: 'config', id: 'p', path: '/color', value: 'red', save: true })
+    const read = await during
+    assert.match(saved.text, /could not be checked/)
+    assert.doesNotMatch(read.text, /could not be checked/)
+  })
+})
