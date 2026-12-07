@@ -128,6 +128,26 @@ describe('preview_change over form sessions', () => {
     assert.equal(r.structuredContent.summary.noChange, false)
   })
 
+  it('says whether the call persists: only a call that would save does', async () => {
+    const required = structuredClone(doc) as any
+    required.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema.required = ['title']
+    const toolSet = await fixture(required).open()
+    const persists = async (tool: string, args: Record<string, unknown>) => {
+      const r: any = await call(toolSet, 'preview_change', { tool, arguments: { form: 'item', id: 'i1', ...args } })
+      assert.equal(r.isError, undefined, r.text)
+      return r
+    }
+    const draft = await persists('form_setFieldValue', { path: '/text', value: 'x' })
+    assert.equal(draft.structuredContent.summary.persists, false)
+    assert.match(draft.text, /changes only the form session, nothing is stored/)
+    const saving = await persists('form_setFieldValue', { path: '/text', value: 'x', save: true })
+    assert.equal(saving.structuredContent.summary.persists, true)
+    assert.doesNotMatch(saving.text, /nothing is stored/)
+    assert.equal((await persists('form_setFieldValue', { path: '/title', value: '', save: true })).structuredContent.summary.persists, false)
+    assert.equal((await persists('form_saveForm', {})).structuredContent.summary.persists, true)
+    assert.equal((await persists('form_reloadForm', {})).structuredContent.summary.persists, false)
+  })
+
   it('a call changing nothing says noChange, and a form without live has no draft nor equalsLive', async () => {
     const plain = structuredClone(doc) as any
     delete plain.paths['/items/{id}/draft'].put['x-agent'].editor.live

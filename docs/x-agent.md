@@ -292,6 +292,9 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
 - `target`: `title` (the operation's title), `label` (the target's name, read from the API),
   `draft: true` when `live` is declared;
 - `summary`: `fields` (changed, added, removed counts), `lines` (added, removed, unchanged), `noChange`,
+  `persists` (the call stores its change: `true` for a plain write and a form call that would save,
+  `false` for a form edit that changes only the caller's form session; the text then says "the call
+  changes only the form session, nothing is stored"),
   `equalsLive` when `live` is declared (the result equals the live version, `readOnly` fields aside),
   `unsavedIncluded` when a form's save carries earlier unsaved edits;
 - `changes`: per JSON pointer, with the field's schema title, in one of three kinds: `text` (a line

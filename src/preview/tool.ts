@@ -55,7 +55,8 @@ export function renderPreview (p: ChangePreview): string {
   const facts = [
     p.summary.noChange ? 'no change' : `${fields.changed} changed, ${fields.added} added, ${fields.removed} removed fields; ${lines.added} lines added, ${lines.removed} removed, ${lines.unchanged} unchanged`,
     p.summary.equalsLive === true ? 'the result equals the live version' : undefined,
-    p.summary.unsavedIncluded ? 'the save includes earlier unsaved edits' : undefined
+    p.summary.unsavedIncluded ? 'the save includes earlier unsaved edits' : undefined,
+    p.summary.persists ? undefined : 'the call changes only the form session, nothing is stored'
   ].filter(Boolean)
   return [
     `${target ? `${target}: ` : ''}${facts.join('; ')}.`,

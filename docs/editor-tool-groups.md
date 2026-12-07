@@ -121,6 +121,9 @@ caller's session (`@json-layout/agents` ≥ 0.6, `FormSession.preview`), which i
 A write that does not save is measured against the session's data; a write that saves, and
 `form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying (for both) that the
 session held unsaved edits the save carries along; `form_reloadForm` against a fresh read of the document.
+`summary.persists` is whether the call would save: `false` for a write without `save` (or one the
+session would not save, an invalid form) and for `form_reloadForm`, which change only the
+caller's session; `true` for a saving write and `form_saveForm`.
 
 The result, its caps and what a preview never does are those of every [change preview](./x-agent.md#change-previews).
 For a form, `target.title` is the form's title, `label` the `editor.label` read and `draft` is set

@@ -102,6 +102,8 @@ describe('preview_change over plain PUT and PATCH operations', () => {
     const r = await preview(ts, { tool: 'patch_thing', arguments: { ...base, content: 'new' } })
     assert.deepEqual(r.structuredContent.changes.map((c: any) => c.path), ['/content'])
     assert.equal(r.structuredContent.summary.noChange, false)
+    assert.equal(r.structuredContent.summary.persists, true)
+    assert.doesNotMatch(r.text, /nothing is stored/)
     const same = await preview(ts, { tool: 'patch_thing', arguments: { ...base, content: 'old' } })
     assert.equal(same.structuredContent.summary.noChange, true)
   })

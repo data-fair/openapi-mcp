@@ -105,6 +105,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             fields: diff.fields,
             lines: diff.lines,
             noChange: diff.changes.length === 0 && !diff.cut,
+            // a call that would not save changes only the caller's session
+            persists: previewed.saves,
             ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(live.value, schema)) } : {}),
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
           },

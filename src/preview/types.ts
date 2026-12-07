@@ -4,6 +4,8 @@ export interface ChangePreview {
     fields: { changed: number, added: number, removed: number }
     lines: { added: number, removed: number, unchanged: number }
     noChange: boolean
+    /** the call stores its change; false for a form edit that changes only the caller's form session */
+    persists: boolean
     /** only when a live read is declared */
     equalsLive?: boolean
     /** the call saves, and the session held earlier unsaved edits: they are in the change */

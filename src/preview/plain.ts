@@ -127,6 +127,8 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
       fields: diff.fields,
       lines: diff.lines,
       noChange: diff.changes.length === 0 && !diff.cut,
+      // a plain write is the request itself: it always stores what it sends
+      persists: true,
       ...(live ? { equalsLive: sameValue(withoutReadOnly(part ? valueAt(after, part) : after, partSchema), withoutReadOnly(livePart, partSchema)) } : {})
     },
     changes: diff.changes,
