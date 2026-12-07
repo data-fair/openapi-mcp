@@ -12,6 +12,8 @@ export interface EditorContext {
   locale: string
   /** adapts a form schema before json-layout compiles it; given a copy */
   prepareSchema: (schema: JsonSchema) => JsonSchema | Promise<JsonSchema>
+  /** where the document was read from: its form sessions outlive a rebuild of its tools */
+  documentUrl?: string
 }
 
 interface SchemaRegistry {

@@ -326,7 +326,7 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
   }
   const previews: PreviewSource[] = built.flatMap(t => t.preview ?? [])
   if (entries.length) {
-    const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema })
+    const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema, documentUrl: options.documentUrl })
     const clash = group.tools.find(t => tools.some(other => other.name === t.name))
     if (clash) throw new Error(`${clash.name}: an operation's tool has the name of a form tool`)
     tools.push(...group.tools)

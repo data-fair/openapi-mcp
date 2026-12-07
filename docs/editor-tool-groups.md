@@ -97,7 +97,10 @@ carries an `x-agent-guide`. Its tools are the eight, so it goes with them.
 A session is keyed by the caller's `identity`, the form (its operation) and all its path parameter
 values: one session per caller, form and document, resumed by any call with the same `form` and
 parameters until `reloadForm`. A save sends the whole document (PUT or POST); a failed one comes back as an
-`isError` result with the API's message.
+`isError` result with the API's message. The sessions of a document loaded with `documentUrl` live
+in the process, not in one build of its tools: a server that rebuilds the tools when the document
+changes keeps the edits an agent has not saved yet (a session keeps the operations of the build
+that opened it). An idle session is dropped after 30 minutes.
 
 After a successful save, a response body that is the saved document goes back to the session as
 the server's copy (`@json-layout/agents` ≥ 0.5): when the server changed fields (derived,

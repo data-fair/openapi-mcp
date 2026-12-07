@@ -92,6 +92,17 @@ describe('editor tool group', () => {
     assert.match(result.text, /Brest/)
   })
 
+  it('keeps the unsaved edits of a session across a rebuild of the same document', async () => {
+    // a server that reloads its document when it changes rebuilt the form tools: an agent
+    // that had added a list item found "node not found" at the path the add had listed
+    const documentUrl = 'https://api.test/v1/rebuilt-api-docs.json'
+    const first = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+    await first.tools.find(t => t.name === 'form_setFieldValue')!.execute({ form: 'item', id: 'cities', lineId: 'rebuilt', path: '/nom', value: 'Quimper' })
+    const second = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+    const result = await second.tools.find(t => t.name === 'form_getData')!.execute({ form: 'item', id: 'cities', lineId: 'rebuilt' })
+    assert.match(result.text, /Quimper/)
+  })
+
   it('publishes the tools and skill of a form that saves', async () => {
     const { tools, skills } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
     const set = tools.find(t => t.name === 'form_setFieldValue')!

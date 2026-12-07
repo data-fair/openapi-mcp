@@ -40,6 +40,8 @@ function asLoaded (session: any, value: unknown): unknown {
     return normalized(session, value)
   }
 }
+/** The form sessions of each document loaded with a URL, across the builds of its tools. */
+const documentStores = new Map<string, any>()
 
 const STUB_SPEC = {
   load: () => ({}),
@@ -81,7 +83,16 @@ export interface EditorGroup {
 export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorContext): Promise<EditorGroup> {
   const { createFormSession, createSessionStore } = await import('@json-layout/agents')
   const registry = createSchemaRegistry()
-  const store = createSessionStore<any>()
+  // A server rebuilds its tools when its document changes: with a store per build, the edits
+  // an agent had not saved yet were dropped mid-task, and the next call on an item it had
+  // just added answered "node not found". The sessions of a document named by its URL
+  // outlive its builds; a session keeps the operations of the build that opened it.
+  let store = ctx.documentUrl !== undefined ? documentStores.get(ctx.documentUrl) : undefined
+  if (!store) {
+    store = createSessionStore<any>()
+    if (ctx.documentUrl !== undefined) documentStores.set(ctx.documentUrl, store)
+  }
+  const sessions = store
 
   const bootstrap = createFormSession(STUB_SPEC as any)
   await bootstrap.open()
