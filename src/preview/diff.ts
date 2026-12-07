@@ -171,9 +171,18 @@ export const withoutReadOnly = (v: unknown, schema: JsonSchema | undefined): unk
 /** deep equality of two JSON values, whatever the order of their keys */
 export const sameValue = (a: unknown, b: unknown): boolean => stable(a) === stable(b)
 
-/** two items of a same-place run are the same block when they do not declare different types */
-const samePlace = (x: unknown, y: unknown) =>
-  !(isObject(x) && isObject(y) && typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type)
+/**
+ * two items of a same-place run are one edited item only when both are scalars,
+ * or both objects with the same keys, of the same type, differing in at most one key
+ */
+const samePlace = (x: unknown, y: unknown) => {
+  if (!isObject(x) || !isObject(y)) return typeof x !== 'object' && typeof y !== 'object'
+  if (typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type) return false
+  const kx = Object.keys(x).sort()
+  const ky = Object.keys(y).sort()
+  if (kx.length !== ky.length || kx.some((k, i) => k !== ky[i])) return false
+  return kx.filter(k => stable(x[k]) !== stable(y[k])).length <= 1
+}
 
 const escape = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~1')
 

@@ -121,6 +121,21 @@ test('a block replaced by a block of another type stays an items change', () => 
   assert.equal(r.changes[0].kind, 'items')
 })
 
+test('a re-sorted menu is a reorder, not a rename', () => {
+  const m = (title: string) => ({ title, href: '/' + title })
+  const r = diffValues({ menu: [m('Accueil'), m('Contact'), m('Données')] }, { menu: [m('Accueil'), m('Données'), m('Contact'), m('Agenda')] })
+  assert.equal(r.changes.length, 1)
+  assert.equal(r.changes[0].kind, 'items')
+  const r2 = diffValues({ menu: [m('Accueil'), m('Contact'), m('Données')] }, { menu: [m('Accueil'), m('Agenda'), m('Contact')] })
+  assert.ok(r2.changes.every(c => c.kind === 'items'))
+})
+
+test('a block with two keys changed at once stays an items change', () => {
+  const r = diffValues({ elements: [{ type: 'text', title: 'a', content: 'x' }] }, { elements: [{ type: 'text', title: 'b', content: 'y' }] }, pageSchema)
+  assert.equal(r.changes.length, 1)
+  assert.equal(r.changes[0].kind, 'items')
+})
+
 test('an edit of one scalar item is a value change at its index', () => {
   const r = diffValues({ l: [1, 2, 3] }, { l: [1, 5, 3] })
   assert.deepEqual(r.changes, [{ path: '/l/1', kind: 'value', before: 2, after: 5 }])
