@@ -74,3 +74,54 @@ test('the list is dropped past the preview cap, counts still cover all', () => {
   assert.equal(r.fields.changed, 100)
   assert.ok(r.changes.length < 100)
 })
+
+const pageSchema = {
+  $defs: {
+    text: { type: 'object', title: 'Text block', properties: { type: { const: 'text' }, content: { type: 'string', title: 'Content' }, _html: { type: 'string', readOnly: true } } },
+    image: { type: 'object', properties: { type: { const: 'image' }, url: { type: 'string', title: 'Url' } } }
+  },
+  properties: {
+    elements: { type: 'array', title: 'Elements', items: { oneOf: [{ $ref: '#/$defs/text' }, { $ref: '#/$defs/image' }] } }
+  }
+}
+
+test('one block gaining a line is one text change inside the item, readOnly ignored', () => {
+  const r = diffValues(
+    { elements: [{ type: 'image', url: 'u' }, { type: 'text', content: 'a\nb', _html: '<p>a</p>' }] },
+    { elements: [{ type: 'image', url: 'u' }, { type: 'text', content: 'a\nb\nc', _html: '<p>a b c</p>' }] },
+    pageSchema
+  )
+  assert.deepEqual(r.changes, [{ path: '/elements/1/content', title: 'Content', kind: 'text', lines: [{ op: '+', text: 'c' }], unchanged: 2 }])
+})
+
+test('readOnly inside items does not make an item differ or show in added items', () => {
+  const same = diffValues({ elements: [{ type: 'text', content: 'a', _html: 'x' }] }, { elements: [{ type: 'text', content: 'a', _html: 'y' }] }, pageSchema)
+  assert.equal(same.changes.length, 0)
+  const ins = diffValues({ elements: [] }, { elements: [{ type: 'text', content: 'a', _html: 'y' }] }, pageSchema)
+  assert.deepEqual(ins.changes, [{ path: '/elements', title: 'Elements', kind: 'items', added: [{ type: 'text', content: 'a' }], removed: [], unchanged: 0 }])
+})
+
+test('titles and readOnly through allOf, anyOf and a $ref cycle', () => {
+  const s = {
+    $defs: { loop: { $ref: '#/$defs/loop' } },
+    allOf: [{ properties: { a: { title: 'A' }, r: { readOnly: true } } }, { properties: { b: { $ref: '#/$defs/loop' } } }]
+  }
+  const r = diffValues({ a: 1, r: 1, b: 1 }, { a: 2, r: 2, b: 2 }, s)
+  assert.deepEqual(r.changes, [
+    { path: '/a', title: 'A', kind: 'value', before: 1, after: 2 },
+    { path: '/b', kind: 'value', before: 1, after: 2 }
+  ])
+  const any = diffValues({ x: 1 }, { x: 2 }, { anyOf: [{ properties: { x: { title: 'X' } } }] })
+  assert.equal((any.changes[0] as any).title, 'X')
+})
+
+test('a block replaced by a block of another type stays an items change', () => {
+  const r = diffValues({ elements: [{ type: 'text', content: 'a' }] }, { elements: [{ type: 'image', url: 'u' }] }, pageSchema)
+  assert.equal(r.changes.length, 1)
+  assert.equal(r.changes[0].kind, 'items')
+})
+
+test('an edit of one scalar item is a value change at its index', () => {
+  const r = diffValues({ l: [1, 2, 3] }, { l: [1, 5, 3] })
+  assert.deepEqual(r.changes, [{ path: '/l/1', kind: 'value', before: 2, after: 5 }])
+})

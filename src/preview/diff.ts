@@ -107,11 +107,66 @@ function textChange (path: string, a: string, b: string): { change: Change, adde
   return { change: { path, kind: 'text', lines, unchanged, ...(cut ? { cut: true as const } : {}) }, added, removed, unchanged }
 }
 
-/** the schema of a property of an object schema, if declared */
-const sub = (schema: JsonSchema | undefined, key: string): JsonSchema | undefined => {
-  const p = schema?.properties?.[key]
-  return isObject(p) ? p : undefined
+interface Resolved { title?: string, readOnly?: boolean, props: Record<string, JsonSchema[]>, items: JsonSchema[] }
+
+const MAX_DEPTH = 12
+
+/**
+ * What the diff needs of a schema (title, readOnly, properties, items), through
+ * local $ref, allOf and the branches of oneOf / anyOf (their properties are merged).
+ */
+function resolve (schemas: JsonSchema[], root: JsonSchema | undefined): Resolved {
+  const out: Resolved = { props: {}, items: [] }
+  const visit = (s: unknown, depth: number) => {
+    if (!isObject(s) || depth > MAX_DEPTH) return
+    if (out.title === undefined && typeof s.title === 'string') out.title = s.title
+    if (s.readOnly === true) out.readOnly = true
+    if (typeof s.$ref === 'string' && s.$ref.startsWith('#/') && root) {
+      let target: unknown = root
+      for (const seg of s.$ref.slice(2).split('/')) target = isObject(target) ? target[seg.replaceAll('~1', '/').replaceAll('~0', '~')] : undefined
+      visit(target, depth + 1)
+    }
+    if (isObject(s.properties)) {
+      for (const [k, v] of Object.entries(s.properties)) if (isObject(v)) (out.props[k] ??= []).push(v)
+    }
+    if (isObject(s.items)) out.items.push(s.items)
+    for (const key of ['allOf', 'oneOf', 'anyOf']) {
+      const list = s[key]
+      if (Array.isArray(list)) for (const b of list) visit(b, depth + 1)
+    }
+  }
+  for (const s of schemas) visit(s, 0)
+  return out
 }
+
+const subSchema = (r: Resolved, key: string, root: JsonSchema | undefined): Resolved | undefined =>
+  r.props[key] ? resolve(r.props[key], root) : undefined
+
+const itemSchema = (r: Resolved | undefined, root: JsonSchema | undefined): Resolved | undefined =>
+  r && r.items.length ? resolve(r.items, root) : undefined
+
+/** the value without its readOnly properties, at any depth */
+function strip (v: unknown, r: Resolved | undefined, root: JsonSchema | undefined): unknown {
+  if (!r) return v
+  if (Array.isArray(v)) {
+    const ir = itemSchema(r, root)
+    return ir ? v.map(x => strip(x, ir, root)) : v
+  }
+  if (isObject(v)) {
+    const out: Record<string, unknown> = {}
+    for (const [k, x] of Object.entries(v)) {
+      const kr = subSchema(r, k, root)
+      if (kr?.readOnly) continue
+      out[k] = strip(x, kr, root)
+    }
+    return out
+  }
+  return v
+}
+
+/** two items of a same-place run are the same block when they do not declare different types */
+const samePlace = (x: unknown, y: unknown) =>
+  !(isObject(x) && isObject(y) && typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type)
 
 const escape = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~1')
 
@@ -127,49 +182,71 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
   let cut = false
 
   const emit = (c: Change) => { all.push(c) }
-  const withTitle = (s: JsonSchema | undefined) => typeof s?.title === 'string' ? { title: s.title } : {}
+  const withTitle = (s: Resolved | undefined) => s?.title !== undefined ? { title: s.title } : {}
 
-  const walk = (a: unknown, b: unknown, path: string, s: JsonSchema | undefined) => {
+  const walk = (a: unknown, b: unknown, path: string, s: Resolved | undefined) => {
     if (isObject(a) && isObject(b)) {
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
       for (const k of keys) {
-        const ks = sub(s, k)
-        if (ks?.readOnly === true) continue
+        const ks = s && subSchema(s, k, schema)
+        if (ks?.readOnly) continue
         const p = `${path}/${escape(k)}`
         const inA = k in a && a[k] !== undefined
         const inB = k in b && b[k] !== undefined
         if (inA && inB) walk(a[k], b[k], p, ks)
         else if (inB) {
           fields.added++
-          const c = capValue(b[k])
+          const c = capValue(strip(b[k], ks, schema))
           emit({ path: p, ...withTitle(ks), kind: 'value', after: c.value, ...(c.cut ? { cut: true as const } : {}) })
         } else if (inA) {
           fields.removed++
-          const c = capValue(a[k])
+          const c = capValue(strip(a[k], ks, schema))
           emit({ path: p, ...withTitle(ks), kind: 'value', before: c.value, ...(c.cut ? { cut: true as const } : {}) })
         }
       }
       return
     }
     if (Array.isArray(a) && Array.isArray(b)) {
-      const ka = a.map(stable)
-      const kb = b.map(stable)
+      const ir = itemSchema(s, schema)
+      const ca = a.map(x => strip(x, ir, schema))
+      const cb = b.map(x => strip(x, ir, schema))
+      const ka = ca.map(stable)
+      const kb = cb.map(stable)
       if (ka.length === kb.length && ka.every((k, i) => k === kb[i])) return
       const pairs = commonPairs(ka, kb)
+      // a run of k removed and k added items at the same place: edits inside items
       const keptA = new Set(pairs.map(p => p[0]))
       const keptB = new Set(pairs.map(p => p[1]))
-      const added = capList(b.filter((_, i) => !keptB.has(i)))
-      const removed = capList(a.filter((_, i) => !keptA.has(i)))
-      fields.changed++
-      emit({
-        path,
-        ...withTitle(s),
-        kind: 'items',
-        added: added.list,
-        removed: removed.list,
-        unchanged: pairs.length,
-        ...(added.cut || removed.cut ? { cut: true as const } : {})
-      })
+      const edited: [number, number][] = []
+      const gaps = [...pairs, [ca.length, cb.length] as [number, number]]
+      let ia = 0
+      let ib = 0
+      for (const [pa, pb] of gaps) {
+        if (pa - ia === pb - ib && pa > ia && Array.from({ length: pa - ia }, (_, n) => samePlace(ca[ia + n], cb[ib + n])).every(Boolean)) {
+          for (let n = 0; n < pa - ia; n++) {
+            edited.push([ia + n, ib + n])
+            keptA.add(ia + n)
+            keptB.add(ib + n)
+          }
+        }
+        ia = pa + 1
+        ib = pb + 1
+      }
+      const added = capList(cb.filter((_, i) => !keptB.has(i)))
+      const removed = capList(ca.filter((_, i) => !keptA.has(i)))
+      if (added.list.length || removed.list.length) {
+        fields.changed++
+        emit({
+          path,
+          ...withTitle(s),
+          kind: 'items',
+          added: added.list,
+          removed: removed.list,
+          unchanged: pairs.length,
+          ...(added.cut || removed.cut ? { cut: true as const } : {})
+        })
+      }
+      for (const [x, y] of edited) walk(ca[x], cb[y], `${path}/${y}`, ir)
       return
     }
     if (stable(a) === stable(b)) return
@@ -194,7 +271,7 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
     })
   }
 
-  walk(before, after, '', schema)
+  walk(before, after, '', schema ? resolve([schema], schema) : undefined)
 
   const changes: Change[] = []
   let size = 0
