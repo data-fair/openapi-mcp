@@ -100,7 +100,7 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
   const genericSkill = neutralText(bootstrap.getSkill(), SENTINEL)
   bootstrap.close()
 
-  const forms: EditorForm[] = entries.map(({ ops }) => {
+  const forms: EditorForm[] = entries.map(({ ops, guide }) => {
     const op = ops.write
     const pathParams = op.params.filter(p => p.in === 'path')
     const title = localize(op.agent.title, ctx.locale) ?? op.operationId
@@ -170,8 +170,9 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
       },
       async resolve (toolName, pathValues, callCtx) {
         const session = await openSession(pathValues, callCtx)
-        const tool: FormTool | undefined = session.getTools().find((t: FormTool) => t.name === toolName)
-        if (!tool) throw new Error(`the session has no tool named "${toolName}"`)
+        const found: FormTool | undefined = session.getTools().find((t: FormTool) => t.name === toolName)
+        if (!found) throw new Error(`the session has no tool named "${toolName}"`)
+        const tool = guide === undefined && toolName === `${FORM_PREFIX}describeState` ? withFetchedGuide(found, session) : found
         // A session that creates records empties its form after a save: nothing to check.
         if (!ops.read) return tool
         return {
@@ -191,6 +192,24 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
   const tools = descriptors.map(descriptor => bridgeTool(descriptor, forms, ctx.locale))
   const previews = descriptors.filter(d => !isReadOnlyFormTool(d.name)).map(d => formPreviewSource(d.name, forms))
   return { tools, previews, skill: groupSkill(genericSkill, entries, forms, ctx.locale), forms: forms.map(f => ({ name: f.name, title: f.title })) }
+}
+
+/**
+ * A fetched schema's `x-agent-guide` is known once a session compiled it, too late for the
+ * group's skill: the first describeState of the session leads with it, or nothing would ever
+ * show the agent what the schema's author wrote for it.
+ */
+function withFetchedGuide (tool: FormTool, session: any): FormTool {
+  return {
+    ...tool,
+    async execute (args, options) {
+      const result = await tool.execute(args, options)
+      const agentGuide: unknown = session.layout?.compiledLayout?.agentGuide
+      if (result.isError || session.guideShown || typeof agentGuide !== 'string' || !agentGuide.trim()) return result
+      session.guideShown = true
+      return { ...result, content: [{ type: 'text', text: `About this form, from its schema:\n${agentGuide.trim()}\n` }, ...(result.content ?? [])] }
+    }
+  }
 }
 
 /** The generic guide to the tools, then the forms and the guide of each declared schema. */

@@ -102,6 +102,9 @@ in the process, not in one build of its tools: a server that rebuilds the tools 
 changes keeps the edits an agent has not saved yet (a session keeps the operations of the build
 that opened it). An idle session is dropped after 30 minutes.
 
+A schema fetched by `schemaOperation` is only known once a session opens, too late for the group's
+skill: its `x-agent-guide` leads the first `form_describeState` answer of each session.
+
 After a successful save, a response body that is the saved document goes back to the session as
 the server's copy (`@json-layout/agents` ≥ 0.5): when the server changed fields (derived,
 normalized, stamped), the form takes its copy and the save result names the changed JSON pointers

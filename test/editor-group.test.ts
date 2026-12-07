@@ -92,6 +92,20 @@ describe('editor tool group', () => {
     assert.match(result.text, /Brest/)
   })
 
+  it('leads the first describeState of a session with the agent guide of the fetched schema', async () => {
+    const guided = (async (input: Request) => {
+      if (input.url.includes('/schema')) return new Response(JSON.stringify({ ...LINE_SCHEMA, 'x-agent-guide': 'Name the city as the post office writes it.' }), { headers: { 'content-type': 'application/json' } })
+      return fetchFn(input)
+    }) as unknown as typeof globalThis.fetch
+    const { tools } = await load(doc, { fetch: guided, baseUrl: 'https://api.test/v1' })
+    const describe = tools.find(t => t.name === 'form_describeState')!
+    const first = await describe.execute({ form: 'item', id: 'cities', lineId: 'guided' })
+    assert.match(first.text, /^About this form, from its schema:\nName the city as the post office writes it\./)
+    assert.match(first.text, /Nom/)
+    const second = await describe.execute({ form: 'item', id: 'cities', lineId: 'guided' })
+    assert.doesNotMatch(second.text, /post office/)
+  })
+
   it('keeps the unsaved edits of a session across a rebuild of the same document', async () => {
     // a server that reloads its document when it changes rebuilt the form tools: an agent
     // that had added a list item found "node not found" at the path the add had listed
