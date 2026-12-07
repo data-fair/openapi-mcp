@@ -45,13 +45,17 @@ const doc = {
 
 const LIVE = { title: 'Item one', text: 'live\ntext', updatedAt: 'l1' }
 
-function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean } = {}) {
+function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void> } = {}) {
   const calls: { method: string, url: string, cookie: string | null }[] = []
   let draft: Record<string, unknown> = { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
   const fetchFn = (async (input: Request) => {
     calls.push({ method: input.method, url: input.url, cookie: input.headers.get('cookie') })
     const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } })
-    if (input.method === 'PUT') { draft = { ...(await input.json() as Record<string, unknown>), updatedAt: 'd2' }; return json(draft) }
+    if (input.method === 'PUT') {
+      await options.putGate
+      draft = { ...(await input.json() as Record<string, unknown>), updatedAt: 'd2' }
+      return json(draft)
+    }
     if (input.url.endsWith('/draft')) return json(draft)
     if (options.failReads) return new Response('down', { status: 503 })
     if (input.url.endsWith('/meta')) return json({ name: 'Item one' })
@@ -128,6 +132,31 @@ describe('preview_change over form sessions', () => {
     assert.equal(r.structuredContent.summary.noChange, false)
   })
 
+  it('says a call asking to save persists, whatever the session would decide at preview time', async () => {
+    // an invalid form now may be made valid before the call by another conversation of the same caller
+    const required = structuredClone(doc) as any
+    required.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema.required = ['title']
+    const toolSet = await fixture(required).open()
+    const invalid: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: '', save: true } })
+    assert.equal(invalid.isError, undefined, invalid.text)
+    assert.equal(invalid.structuredContent.summary.persists, true)
+    const asText: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'x', save: 'true' } })
+    assert.equal(asText.structuredContent.summary.persists, true)
+
+    // a save in flight settles before the call
+    let release!: () => void
+    const f = fixture(doc, { putGate: new Promise<void>(resolve => { release = resolve }) })
+    const gated = await f.open()
+    await call(gated, 'form_setFieldValue', { form: 'item', id: 'i1', path: '/title', value: 'B' })
+    const saving = call(gated, 'form_saveForm', { form: 'item', id: 'i1' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const during: any = await call(gated, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'x', save: true } })
+    assert.equal(during.isError, undefined, during.text)
+    assert.equal(during.structuredContent.summary.persists, true)
+    release()
+    await saving
+  })
+
   it('says whether the call persists: only a call that would save does', async () => {
     const required = structuredClone(doc) as any
     required.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema.required = ['title']
@@ -143,7 +172,6 @@ describe('preview_change over form sessions', () => {
     const saving = await persists('form_setFieldValue', { path: '/text', value: 'x', save: true })
     assert.equal(saving.structuredContent.summary.persists, true)
     assert.doesNotMatch(saving.text, /nothing is stored/)
-    assert.equal((await persists('form_setFieldValue', { path: '/title', value: '', save: true })).structuredContent.summary.persists, false)
     assert.equal((await persists('form_saveForm', {})).structuredContent.summary.persists, true)
     assert.equal((await persists('form_reloadForm', {})).structuredContent.summary.persists, false)
   })

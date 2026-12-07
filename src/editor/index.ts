@@ -106,7 +106,10 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             lines: diff.lines,
             noChange: diff.changes.length === 0 && !diff.cut,
             // a call that would not save changes only the caller's session
-            persists: previewed.saves,
+            // The session decides again at call time (a save in flight settles, another
+            // conversation of the caller makes the form valid): asking to save, or an auto-save
+            // session, may store, so only a call that cannot store in any state says false.
+            persists: previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto',
             ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(live.value, schema)) } : {}),
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
           },
