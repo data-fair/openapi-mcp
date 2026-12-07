@@ -139,6 +139,11 @@ export const operationSchema: JsonSchema = {
         }
       ]
     },
+    before: read,
+    live: {
+      ...read,
+      properties: { ...read.properties, body: { type: 'string', pattern: '^(/[^/]+)+$' } }
+    },
     security
   }
 }

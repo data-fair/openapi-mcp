@@ -1,0 +1,135 @@
+/**
+ * Change previews of plain PUT and PATCH operations (docs/x-agent.md#change-previews): the
+ * operation declares how the current state of what it writes is read (`before`), and the preview is
+ * the diff of that state and the state the call would leave. The call's arguments are those of the
+ * tool, validated as the tool does; the request built from them is the one the tool would send, and
+ * is only read, never sent.
+ */
+import { buildRequest } from '../request.ts'
+import { readField, type ResolvedLabel } from '../labels.ts'
+import { namedRead, type EditorRead } from '../editor/operations.ts'
+import { pointerKeys, schemaAt, type Binding } from '../input.ts'
+import { localize } from '../localize.ts'
+import { diffValues, sameValue, withoutReadOnly } from './diff.ts'
+import type { ChangePreview } from './types.ts'
+import type { CallContext, JsonSchema, ResolvedOperation } from '../types.ts'
+
+/** The reads of a plain write operation covered by a preview, checked against the document. */
+export interface PlainPreviewOps {
+  /** the current state of the written document */
+  before: EditorRead
+  /** the live version, when the write saves a draft of it; `body`: the part of the written document it is compared with */
+  live?: EditorRead & { body?: string }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** An operation's `before` and `live`, checked at load; undefined when it declares none. */
+export function resolvePlainPreview (op: ResolvedOperation, doc: JsonSchema): PlainPreviewOps | undefined {
+  const { before, live } = op.agent
+  if (!before) {
+    if (live) throw new Error(`${op.operationId}: live needs a before: the read of the state the write changes`)
+    return undefined
+  }
+  if (op.method !== 'PUT' && op.method !== 'PATCH') throw new Error(`${op.operationId}: before is for a PUT or a PATCH, not a ${op.method}`)
+  if (op.requestBody?.kind !== 'json') throw new Error(`${op.operationId}: before needs a JSON request body`)
+  const names = op.params.filter(p => p.in === 'path').map(p => p.name)
+  const read = namedRead(doc, before, op, names, 'before', false)!
+  const liveRead = namedRead(doc, live, op, names, 'live', false)
+  return { before: read, ...(liveRead ? { live: { ...liveRead, ...(live!.body ? { body: live!.body } : {}) } } : {}) }
+}
+
+/** The names of the properties a schema declares, through allOf, oneOf and anyOf; undefined when it declares none. */
+function propertyNames (schema: JsonSchema | undefined): string[] | undefined {
+  const names = new Set<string>()
+  const visit = (s: unknown, depth: number) => {
+    if (!isRecord(s) || depth > 8) return
+    if (isRecord(s.properties)) for (const k of Object.keys(s.properties)) names.add(k)
+    for (const key of ['allOf', 'oneOf', 'anyOf']) {
+      const list = s[key]
+      if (Array.isArray(list)) for (const b of list) visit(b, depth + 1)
+    }
+  }
+  visit(schema, 0)
+  return names.size ? [...names] : undefined
+}
+
+/** The value without the top-level properties the body schema does not declare. */
+const restrict = <T>(value: T, names: string[] | undefined): T =>
+  names && isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([k]) => names.includes(k))) as T : value
+
+const valueAt = (value: unknown, pointer: string): unknown =>
+  pointerKeys(pointer).reduce<unknown>((node, key) => isRecord(node) ? node[key] : undefined, value)
+
+export interface PlainPreviewOptions {
+  ops: PlainPreviewOps
+  /** the operation's checked labels: the target of one that is a path parameter gives the target's label */
+  labels: ResolvedLabel[]
+  fetch: typeof fetch
+  baseUrl: string
+  locale: string
+}
+
+/**
+ * What a call of a PUT or PATCH tool would change. `params` are the arguments, already validated and
+ * coerced as the tool's own call does. Throws when the change cannot be stated: no body, or a
+ * `before` that cannot be read. A label or a live read that fails is left out of the preview.
+ */
+export async function previewPlain (op: ResolvedOperation, bindings: Binding[], params: Record<string, unknown>, ctx: CallContext | undefined, options: PlainPreviewOptions): Promise<ChangePreview> {
+  const { ops, labels, fetch: fetchFn, baseUrl } = options
+  // the request the tool would send: only its body is used
+  const text = await buildRequest(op, bindings, params, baseUrl).text()
+  const body: unknown = text ? JSON.parse(text) : undefined
+  if (!isRecord(body)) throw new Error('the call has no JSON object body to write')
+
+  const pathValues: Record<string, unknown> = {}
+  for (const b of bindings) if (b.kind === 'path') pathValues[b.apiName] = params[b.toolName]
+  const own = (read: EditorRead) => Object.fromEntries(read.op.params.filter(p => p.in === 'path').map(p => [p.name, pathValues[p.name]]))
+  // a read that fails is no value
+  const soft = async (read: EditorRead): Promise<{ value: unknown } | undefined> => {
+    try {
+      const result = await readField(read.op, own(read), read.field, ctx, fetchFn, baseUrl)
+      return 'error' in result ? undefined : result
+    } catch {
+      return undefined
+    }
+  }
+  const labelOf = labels.find(l => bindings.some(b => b.kind === 'path' && b.toolName === l.target))
+  const reading = Promise.all([
+    labelOf ? readField(labelOf.read, { [labelOf.idParam]: params[labelOf.target] }, labelOf.field, ctx, fetchFn, baseUrl).catch(() => undefined) : undefined,
+    ops.live ? soft(ops.live) : undefined
+  ])
+  const current = await readField(ops.before.op, own(ops.before), ops.before.field, ctx, fetchFn, baseUrl)
+  if ('error' in current) {
+    await reading
+    throw new Error(`the current state could not be read (${current.error})`)
+  }
+
+  const schema = op.requestBody!.schema
+  const names = propertyNames(schema)
+  const before = restrict(current.value, names)
+  if (!isRecord(before)) throw new Error('the current state is not an object')
+  const after = restrict(op.method === 'PUT' ? body : { ...before, ...body }, names)
+  const diff = diffValues(before, after, schema)
+
+  const [label, live] = await reading
+  const part = ops.live?.body
+  const livePart = part ? live?.value : restrict(live?.value, names)
+  const partSchema = part ? schemaAt(schema, part) : schema
+  const title = localize(op.agent.title, options.locale)
+  return {
+    target: {
+      ...(title ? { title } : {}),
+      ...(label && 'value' in label && typeof label.value === 'string' ? { label: label.value } : {}),
+      ...(ops.live ? { draft: true } : {})
+    },
+    summary: {
+      fields: diff.fields,
+      lines: diff.lines,
+      noChange: diff.changes.length === 0 && !diff.cut,
+      ...(live ? { equalsLive: sameValue(withoutReadOnly(part ? valueAt(after, part) : after, partSchema), withoutReadOnly(livePart, partSchema)) } : {})
+    },
+    changes: diff.changes,
+    cut: diff.cut
+  }
+}

@@ -4,7 +4,7 @@ Turns an OpenAPI 3.x document annotated with `x-agent` into MCP tools for AI age
 becomes a tool only when it carries `x-agent`; the annotation says what the tool is called, what an
 agent sees of its input and output, and which skills and guides come with it.
 
-- [`docs/x-agent.md`](docs/x-agent.md): the annotation reference.
+- [`docs/x-agent.md`](docs/x-agent.md): the annotation reference, including the `preview_change` tool that says what a write would change.
 - [`docs/editor-tool-groups.md`](docs/editor-tool-groups.md): a document's write operations as one group of eight form tools.
 - [`skills/openapi-mcp`](skills/openapi-mcp/SKILL.md): a skill teaching coding agents to write
   annotations (`npx skills add data-fair/openapi-mcp`).

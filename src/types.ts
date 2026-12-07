@@ -80,6 +80,16 @@ export interface AgentOperation {
   labels?: Record<string, AgentLabel>
   editor?: true | AgentEditor
   /**
+   * How the current state of what a PUT or PATCH writes is read, so `preview_change` can say what
+   * a call would change: a GET whose path parameters the write supplies. See docs/x-agent.md#change-previews.
+   */
+  before?: AgentRead
+  /**
+   * How the live version is read, when the write saves a draft of it (needs `before`): `body` is
+   * the JSON pointer, in the written document, of the part compared with the live read (absent: all of it).
+   */
+  live?: AgentRead & { body?: string }
+  /**
    * The tool's security, narrowing the operation's: each alternative must be one the
    * operation (or the document root) declares. For a view whose purpose needs more than
    * the operation's weakest alternative, so a token that cannot use it is not offered it.

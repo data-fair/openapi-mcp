@@ -22,26 +22,30 @@ export interface EditorOperations {
   pathParamNames: string[]
 }
 
-/** A declared `label` or `live` read, checked as a checked label's read is: a GET, its field in its response. */
-function namedRead (doc: JsonSchema, read: AgentRead | undefined, write: ResolvedOperation, pathParamNames: string[], role: 'label' | 'live'): EditorRead | undefined {
-  const op = named(doc, read?.operation, write, pathParamNames, role)
+/**
+ * A declared read of the target of a write (`editor.label`, `editor.live`, `before`, `live`; `where`
+ * names it in a finding), checked as a checked label's read is: a GET, its field in its response.
+ * `text`: the field is a string.
+ */
+export function namedRead (doc: JsonSchema, read: AgentRead | undefined, write: ResolvedOperation, pathParamNames: string[], where: string, text: boolean): EditorRead | undefined {
+  const op = named(doc, read?.operation, write, pathParamNames, where)
   if (!op) return undefined
-  const at = `${write.operationId}: editor.${role}`
+  const at = `${write.operationId}: ${where}`
   if (op.method !== 'GET') throw new Error(`${at} names "${op.operationId}", a ${op.method}: a read is a GET`)
-  checkReadField(op, read!.field, at, role === 'label')
+  checkReadField(op, read!.field, at, text)
   return { op, ...(read!.field ? { field: read!.field } : {}) }
 }
 
-function named (doc: JsonSchema, operationId: string | undefined, write: ResolvedOperation, pathParamNames: string[], role: string): ResolvedOperation | undefined {
+function named (doc: JsonSchema, operationId: string | undefined, write: ResolvedOperation, pathParamNames: string[], where: string): ResolvedOperation | undefined {
   if (!operationId) return undefined
   const op = resolveOperationById(doc, operationId)
-  if (!op) throw new Error(`${write.operationId}: editor.${role} names "${operationId}", which is not an operation in this document`)
+  if (!op) throw new Error(`${write.operationId}: ${where} names "${operationId}", which is not an operation in this document`)
   // Path parameters are matched by name: a named operation can only ask for values the
   // write operation's own caller supplies. Caught here rather than on the first call,
   // because it is a defect in the document, not in the request.
   for (const p of op.params) {
     if (p.in === 'path' && !pathParamNames.includes(p.name)) {
-      throw new Error(`${write.operationId}: editor.${role} "${operationId}" needs path parameter "${p.name}", which ${write.operationId} does not supply`)
+      throw new Error(`${write.operationId}: ${where} "${operationId}" needs path parameter "${p.name}", which ${write.operationId} does not supply`)
     }
   }
   return op
@@ -53,10 +57,10 @@ export function resolveEditorOperations (write: ResolvedOperation, doc: JsonSche
   const pathParamNames = write.params.filter(p => p.in === 'path').map(p => p.name)
   return {
     write,
-    schema: named(doc, editor.schemaOperation, write, pathParamNames, 'schemaOperation'),
-    read: named(doc, editor.readOperation, write, pathParamNames, 'readOperation'),
-    label: namedRead(doc, editor.label, write, pathParamNames, 'label'),
-    live: namedRead(doc, editor.live, write, pathParamNames, 'live'),
+    schema: named(doc, editor.schemaOperation, write, pathParamNames, 'editor.schemaOperation'),
+    read: named(doc, editor.readOperation, write, pathParamNames, 'editor.readOperation'),
+    label: namedRead(doc, editor.label, write, pathParamNames, 'editor.label', true),
+    live: namedRead(doc, editor.live, write, pathParamNames, 'editor.live', false),
     pathParamNames
   }
 }

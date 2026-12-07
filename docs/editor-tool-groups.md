@@ -37,9 +37,10 @@ x-agent:
   `{}` with no request: a create.
 - `label: { operation, field? }`: how the name of the document is read, a string at the JSON pointer
   `field` of a GET's response (absent: the whole response). Shown by a [change preview](#change-preview);
-  it adds no input to the form tools.
+  it adds no input to the form tools. (A plain write names its target with [`labels`](./x-agent.md#checked-labels).)
 - `live: { operation, field? }`: how the live version of the document is read, when the form edits a
-  draft of it. A change preview then says whether the result equals it.
+  draft of it. A change preview then says whether the result equals it. (A plain PUT or PATCH declares
+  `before` and `live` itself: [change previews](./x-agent.md#change-previews).)
 
 The write operation needs an `application/json` request body. A named operation must exist, and
 may only ask for path parameters the write operation has, matched by name; `label` and `live` name a
@@ -121,14 +122,11 @@ A write that does not save is measured against the session's data; a write that 
 `form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying (for both) that the
 session held unsaved edits the save carries along; `form_reloadForm` against a fresh read of the document.
 
-The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and a short text:
-`target` (the form's title, the `label` read, `draft` when `live` is declared), `summary` (counts
-of changed, added and removed fields and lines, `noChange`, `equalsLive` when `live` is declared:
-the result equals the live version, `readOnly` fields aside), `changes` per JSON pointer with the
-field's schema title, and `cut` when they were capped. The reads use the call's context; a failed
-`label` or `live` read leaves its field out. A call the form tool would refuse, or that the
-session cannot preview, is an `isError` result. `preview_change` is offered to a token for the
-forms its scopes grant, like the form tools.
+The result, its caps and what a preview never does are those of every [change preview](./x-agent.md#change-previews).
+For a form, `target.title` is the form's title, `label` the `editor.label` read and `draft` is set
+when `editor.live` is declared. A call the form tool would refuse, or that the session cannot
+preview, is an `isError` result. `preview_change` is offered to a token for the forms its scopes
+grant, like the form tools.
 
 ## The schema
 

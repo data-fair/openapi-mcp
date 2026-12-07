@@ -4,7 +4,8 @@ import Debug from 'debug'
 import { loadSpec, resolveOperations } from './spec.ts'
 import { buildEditorGroup, type EditorEntry } from './editor/index.ts'
 import { resolveEditorOperations } from './editor/operations.ts'
-import { buildPreviewTool, type PreviewSource } from './preview/tool.ts'
+import { buildPreviewTool, previewMeta, type PreviewSource } from './preview/tool.ts'
+import { previewPlain, resolvePlainPreview, type PlainPreviewOps } from './preview/plain.ts'
 import { buildInput } from './input.ts'
 import { buildRequest } from './request.ts'
 import { resolveLabels, addLabelInputs, checkLabels, type ResolvedLabel } from './labels.ts'
@@ -111,7 +112,9 @@ type ToolOptions = Required<Omit<LoadOptions, 'documentUrl' | 'skillBodies' | 'f
 /** A fetch failure's message with its cause: undici reports a failed body stream as "fetch failed". */
 const failureText = (err: any) => err?.cause?.message ? `${err.message} (${err.cause.message})` : (err?.message ?? String(err))
 
-function makeTool (op: ResolvedOperation, o: ToolOptions, labels: ResolvedLabel[]): (Tool & { authoredDescriptions: Set<string> }) | undefined {
+type BuiltTool = Tool & { authoredDescriptions: Set<string>, preview?: PreviewSource }
+
+function makeTool (op: ResolvedOperation, o: ToolOptions, labels: ResolvedLabel[], previewOps?: PlainPreviewOps): BuiltTool | undefined {
   const { inputSchema, bindings, authoredDescriptions, bodySchema, unavailable } = buildInput(op, o.locale, { files: o.files })
   if (unavailable) {
     debug('not offered: %s', unavailable)
@@ -127,7 +130,14 @@ function makeTool (op: ResolvedOperation, o: ToolOptions, labels: ResolvedLabel[
   // trip and whatever the API says — blind repair is the failure mode this avoids.
   const validateBody = bodySchema ? ajv.compile(bodySchema) : undefined
   const description = (localize(op.agent.description, o.locale) ?? [op.summary, op.description].filter(Boolean).join('\n\n')).trim()
-  const tool: Tool & { authoredDescriptions: Set<string> } = {
+  // The tool's own validation of a call's arguments, shared with its preview.
+  const prepare = (rawParams: Record<string, unknown> | undefined): { params: Record<string, any> } | { error: string } => {
+    const params = coerceInput(structuredClone(rawParams ?? {}), inputSchema) as Record<string, any>
+    if (!validate(params)) return { error: `Invalid parameters: ${errorsText(validate)}` }
+    if (validateBody && !validateBody(params.body)) return { error: `Invalid body: ${errorsText(validateBody)}` }
+    return { params }
+  }
+  const tool: BuiltTool = {
     name: op.toolName,
     authoredDescriptions,
     title: localize(op.agent.title, o.locale),
@@ -137,12 +147,24 @@ function makeTool (op: ResolvedOperation, o: ToolOptions, labels: ResolvedLabel[
     annotations: { readOnlyHint: op.method === 'GET' || op.method === 'HEAD', destructiveHint: op.method === 'DELETE', ...(op.agent.annotations ?? {}) },
     examples: op.agent.examples,
     security: op.security,
+    ...(previewOps
+      ? {
+          meta: previewMeta(),
+          preview: {
+            toolName: op.toolName,
+            security: op.security,
+            async preview (args, ctx) {
+              const prepared = prepare(args)
+              if ('error' in prepared) throw new Error(prepared.error)
+              return previewPlain(op, bindings, prepared.params, ctx, { ops: previewOps, labels, fetch: o.fetch, baseUrl: o.baseUrl, locale: o.locale })
+            }
+          }
+        }
+      : {}),
     async execute (rawParams, ctx): Promise<ToolResult> {
-      const params = coerceInput(structuredClone(rawParams ?? {}), inputSchema) as Record<string, any>
-      if (!validate(params)) return { isError: true, text: `Invalid parameters: ${errorsText(validate)}` }
-      if (validateBody && !validateBody(params.body)) {
-        return { isError: true, text: `Invalid body: ${errorsText(validateBody)}` }
-      }
+      const prepared = prepare(rawParams)
+      if ('error' in prepared) return { isError: true, text: prepared.error }
+      const { params } = prepared
       if (fileResponse) {
         try {
           return fileLink(op, bindings, params, o.baseUrl)
@@ -264,7 +286,7 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
   const built = plainOps.flatMap(op => {
     let tool: ReturnType<typeof makeTool>
     try {
-      tool = makeTool(op, o, resolveLabels(op, doc))
+      tool = makeTool(op, o, resolveLabels(op, doc), resolvePlainPreview(op, doc))
     } catch (err) {
       failed(op, err)
     }
@@ -283,7 +305,7 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
   }
 
   // authoredDescriptions is scaffolding for the lint, not part of the public Tool.
-  const tools: Tool[] = built.map(({ authoredDescriptions, ...tool }) => tool)
+  const tools: Tool[] = built.map(({ authoredDescriptions, preview, ...tool }) => tool)
   // The editor operations make one group of form tools, which publishes its json-layout
   // fill-form skill. An operation that cannot be resolved is left out like a failed tool.
   const editorSkills: Skill[] = []
@@ -302,7 +324,7 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
       failed(op, err)
     }
   }
-  const previews: PreviewSource[] = []
+  const previews: PreviewSource[] = built.flatMap(t => t.preview ?? [])
   if (entries.length) {
     const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema })
     const clash = group.tools.find(t => tools.some(other => other.name === t.name))

@@ -80,6 +80,7 @@ The presence of `x-agent` on an operation is what makes it a tool.
 | `body`, `bodyFields`, `bodyRequired` | | See [Request bodies](#request-bodies). |
 | `response` | object | See [Responses](#responses). |
 | `labels` | map | [Checked labels](#checked-labels), by the tool input whose id they check. |
+| `before`, `live` | read | A PUT or PATCH's [change preview](#change-previews): how the state it changes, and the live version of a draft, are read. |
 | `editor` | `true` or object | Form tools instead of one tool: see [editor tool groups](./editor-tool-groups.md). |
 | `security` | requirement[] | Narrows the operation's security for this tool: see [Security](#security). |
 
@@ -234,6 +235,79 @@ version precondition.
 Not on an editor group: its form tools check their own targets (json-layout's `item` and
 `suggestionTitle` arguments). An editor operation declares how its document's name is read with
 `editor.label` instead, for the change preview (see [editor tool groups](./editor-tool-groups.md#change-preview)).
+A plain write's change preview reads its target's label from its own `labels` (below).
+
+## Change previews
+
+A client that gates a write behind an approval, a person or an automatic reviewer, sees only the
+write's arguments, not what they would do. A document with covered writes has one more tool,
+`preview_change` (`readOnlyHint: true`), taking `{ tool, arguments }`: the call as the write tool
+would get it. It answers what the call would change and changes nothing. Each covered write carries
+`_meta: { "data-fair/preview": { "tool": "preview_change" } }` in `tools/list`: that marker is how a
+client knows a write has a preview, and which tool gives it. The tool is offered to a token for the
+writes its scopes grant, and runs with the call's context: it reads nothing the write's caller could not.
+
+Two kinds of write are covered. The form tools of an [editor group](./editor-tool-groups.md#change-preview)
+need no declaration. A plain PUT or PATCH declares how the state it changes is read:
+
+```yaml
+put:
+  operationId: putPage
+  x-agent:
+    name: update_page
+    labels: { id: { name: pageTitle, operation: getPage, field: /title } }
+    before: { operation: getPageDraft }
+    live: { operation: getPage, body: /content }
+```
+
+| Field | Notes |
+| --- | --- |
+| `before.operation` | `operationId` of a GET whose response (at `field`) the request body replaces (PUT) or merges into (PATCH). It may ask only for path parameters the write has, matched by name. |
+| `before.field` | JSON pointer in that response; absent, the whole response. Must be in the declared response schema. |
+| `live` | Optional, needs `before`: a GET reading the live version of what the write saves a draft of; same `operation` and `field`. |
+| `live.body` | JSON pointer in the document the write leaves; the part compared with the live read. Absent, all of it. |
+
+`before` only goes on a PUT or a PATCH with a JSON body, and everything is checked at load, like
+`labels`. Only a PATCH that is a plain top-level merge declares `before`: the preview merges the body's
+top-level keys into the state read, as the API documents. The target's label is the read of the write's
+`labels` entry whose target is a path parameter (the first one), never the label input of the call.
+
+What "before" and "after" are: the state the call's effect is measured against, and the state it leaves.
+
+| Call | Before | After |
+| --- | --- | --- |
+| form write that does not save | session data | session data with the call applied |
+| form write with `save: true`, `form_saveForm` | last server copy | session data with the call applied |
+| `form_reloadForm` | session data | a fresh read of the document |
+| plain PUT | the `before` read | the request body as the tool builds it |
+| plain PATCH | the `before` read | the `before` read with the body's top-level keys replaced |
+
+The arguments are validated and coerced by the code of the write tool, and the body is the one its
+request builder makes (after `bodyFields` and `fixed`): an invalid call is an `isError` result, and
+nothing is sent. Both sides are restricted to the properties of the request body's schema, so a field
+the read returns and the body cannot carry (an id, a date) is not a removal.
+
+The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and a short text:
+
+- `target`: `title` (the operation's title), `label` (the target's name, read from the API),
+  `draft: true` when `live` is declared;
+- `summary`: `fields` (changed, added, removed counts), `lines` (added, removed, unchanged), `noChange`,
+  `equalsLive` when `live` is declared (the result equals the live version, `readOnly` fields aside),
+  `unsavedIncluded` when a form's save carries earlier unsaved edits;
+- `changes`: per JSON pointer, with the field's schema title, in one of three kinds: `text` (a line
+  diff, for a string with a newline or longer than 200 characters), `items` (an array: added and
+  removed items, matched by equality) and `value` (old and new, no `before` for an addition, no
+  `after` for a removal). `readOnly` schema fields are left out;
+- `cut`: the list or one of its entries was capped (1500 characters per change, 6000 for the list;
+  the counts still cover everything).
+
+What a preview never does: send a request other than a GET, change a session, or take text from the
+call's arguments for a fact (the label is read). A preview that fails neither blocks nor allows the
+call. A failed `label` or `live` read leaves its field out of the result; a failed `before` read, or a
+call the write tool would refuse, is an `isError` result, since the change cannot be stated.
+
+The preview and the write are two requests: a change made by someone else between them is not seen,
+as with checked labels. A preview informs an approval, it is not a precondition on the write.
 
 ## Loading
 
