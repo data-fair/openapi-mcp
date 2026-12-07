@@ -305,7 +305,8 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
   title is the one of the branch its value matches: the branch whose `const` properties it carries
   (a discriminating `type`), else the first it validates against. When none matches, or a branch
   cannot be compiled (a reference outside the root's `$defs` / `definitions`), the titles of all
-  the branches are merged, the first found wins;
+  the branches are merged, the first found wins. A blank title counts as none: a later one (`$ref`,
+  `allOf`) wins, else the change has no title and the path says what changed;
 - `cut`: the list or one of its entries was capped (1500 characters per change, 6000 for the list;
   the counts still cover everything);
 - `revision` (form previews only): an opaque token of the form session's state the preview was

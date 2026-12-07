@@ -198,7 +198,8 @@ function resolve (schemas: JsonSchema[], root: JsonSchema | undefined, value?: u
   const out: Resolved = { props: {}, items: [] }
   const visit = (s: unknown, depth: number) => {
     if (!isObject(s) || depth > MAX_DEPTH) return
-    if (out.title === undefined && typeof s.title === 'string') out.title = s.title
+    // a blank title (a schema hiding it in its form) is none: a later one, else the path, says what changed
+    if (out.title === undefined && typeof s.title === 'string' && s.title.trim()) out.title = s.title
     if (s.readOnly === true) out.readOnly = true
     const target = deref(s, root)
     if (target) visit(target, depth + 1)

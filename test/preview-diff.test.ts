@@ -210,6 +210,19 @@ test('without a const, the title is from the first branch the value validates ag
   assert.deepEqual(r.changes, [{ path: '/v/label', title: 'File label', kind: 'value', before: 'a', after: 'b' }])
 })
 
+test('a blank schema title is no title: a later one wins, else the change has none', () => {
+  const schema = {
+    $defs: { topics: { type: 'array', title: '', items: { type: 'object', properties: { id: { type: 'string' } } } } },
+    type: 'object',
+    properties: {
+      topics: { $ref: '#/$defs/topics' },
+      tags: { title: '  ', allOf: [{ $ref: '#/$defs/topics' }, { title: 'Tags' }] }
+    }
+  }
+  const r = diffValues({}, { topics: [{ id: 'a' }], tags: [{ id: 'b' }] }, schema)
+  assert.deepEqual(r.changes.map(c => [c.path, 'title' in c ? c.title : null]), [['/topics', null], ['/tags', 'Tags']])
+})
+
 test('a branch that is a definition carrying an $id validates, in every document reusing the $id', () => {
   const rootWith = (fileTitle: string) => {
     // a bundled document: the branch is the very object of its definition

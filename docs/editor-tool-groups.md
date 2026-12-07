@@ -142,10 +142,12 @@ For a form, `target.title` is the form's title, `label` the `editor.label` read 
 when `editor.live` is declared. The server copy a save is measured against, and the live read
 `equalsLive` compares with, are taken as they are, with exactly two changes the form makes when it
 loads a document hidden (`FormSession.normalizeAdditive`): a missing property it fills with its
-schema default, and an empty list it drops. Anything else the load removes or rewrites (a property
-the schema does not allow, a read-only one, an inactive branch's, an empty string, an empty object,
-a null, an empty string replaced by a default) is a change, since the save replaces the document
-with the form's copy. A call the form tool
+schema's static default (a `default`, or the empty value of an always present property, and
+objects built only from those), and an empty list it drops under a property of the schema.
+Anything else the load adds, removes or rewrites (a default computed by an expression, a const, a
+property the schema does not allow, a read-only one, an inactive branch's, an empty string, an
+empty object, a null, an empty string replaced by a default) is a change, since the save replaces
+the document with the form's copy. A call the form tool
 would refuse, or that the session cannot preview, is an `isError` result. `preview_change` is offered to a token for the forms its scopes
 grant, like the form tools.
 
