@@ -44,12 +44,31 @@ export function resolveLabels (op: ResolvedOperation, doc: JsonSchema): Resolved
     const fixed = read.agent.fixed ?? {}
     const unmet = read.params.filter(p => p.in !== 'path' && p.required && !(p.name in fixed)).map(p => p.name)
     if (unmet.length) throw new Error(`${at} names "${label.operation}", which also requires ${unmet.join(', ')}: a label's read takes the id alone`)
-    // Checked when the response declares the field's place; an undeclared response is read as it comes.
-    const node = schemaAt(read.responseSchema, label.field)
-    if (read.responseSchema?.properties && !node) throw new Error(`${at}: field "${label.field}" is not in the response schema of "${label.operation}"`)
-    if (node?.type !== undefined && node.type !== 'string') throw new Error(`${at}: field "${label.field}" of "${label.operation}" is not a string`)
+    checkReadField(read, label.field, at, true)
     return { target, name: label.name, field: label.field, read, idParam: pathParams[0].name, ...(label.description ? { description: label.description } : {}) }
   })
+}
+
+/**
+ * Checks that `field` has a place in `read`'s response, when the response declares one (an
+ * undeclared response is read as it comes), and that it is a string when `text` is asked.
+ */
+export function checkReadField (read: ResolvedOperation, field: string | undefined, at: string, text: boolean): void {
+  const node = field ? schemaAt(read.responseSchema, field) : read.responseSchema
+  if (field && read.responseSchema?.properties && !node) throw new Error(`${at}: field "${field}" is not in the response schema of "${read.operationId}"`)
+  if (text && node?.type !== undefined && node.type !== 'string') throw new Error(`${at}: ${field ? `field "${field}" of ` : 'the response of '}"${read.operationId}" is not a string`)
+}
+
+/**
+ * Reads `field` (a JSON pointer; absent, the whole body) of `read`'s JSON response, with the
+ * call's context. A failed request throws; an error answer or a body that is not JSON is an error.
+ */
+export async function readField (read: ResolvedOperation, pathParams: Record<string, unknown>, field: string | undefined, ctx: CallContext | undefined, fetchFn: typeof fetch, baseUrl: string): Promise<{ value: unknown } | { error: string }> {
+  const res = await callFetch(editorRequest(read, pathParams, {}, undefined, baseUrl), ctx, fetchFn)
+  if (!res.ok) return { error: `HTTP ${res.status}` }
+  let body: unknown
+  try { body = await res.json() } catch { return { error: 'not JSON' } }
+  return { value: field ? valueAt(body, field) : body }
 }
 
 const lastKey = (pointer: string) => pointerKeys(pointer).at(-1) ?? 'label'
@@ -104,12 +123,9 @@ export async function checkLabels (labels: ResolvedLabel[], params: Record<strin
       return `"${label.name}" must give one ${lastKey(label.field)} per item of "${label.target}" (${idList.length}), in the same order; nothing was sent.`
     }
     const found = await Promise.all(idList.map(async id => {
-      const res = await callFetch(editorRequest(label.read, { [label.idParam]: id }, {}, undefined, baseUrl), ctx, fetchFn)
-      if (!res.ok) return { id, error: `HTTP ${res.status}` }
-      let body: unknown
-      try { body = await res.json() } catch { return { id, error: 'not JSON' } }
-      const value = valueAt(body, label.field)
-      return typeof value === 'string' ? { id, value } : { id, error: `no ${lastKey(label.field)} in it` }
+      const read = await readField(label.read, { [label.idParam]: id }, label.field, ctx, fetchFn, baseUrl)
+      if ('error' in read) return { id, error: read.error }
+      return typeof read.value === 'string' ? { id, value: read.value } : { id, error: `no ${lastKey(label.field)} in it` }
     }))
     for (const [i, result] of found.entries()) {
       const where = many ? `"${label.target}" item ${i} (${result.id})` : `"${label.target}" (${result.id})`

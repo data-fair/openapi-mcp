@@ -232,7 +232,8 @@ between is not caught. The check makes a call say what it acts on; it does not r
 version precondition.
 
 Not on an editor group: its form tools check their own targets (json-layout's `item` and
-`suggestionTitle` arguments).
+`suggestionTitle` arguments). An editor operation declares how its document's name is read with
+`editor.label` instead, for the change preview (see [editor tool groups](./editor-tool-groups.md#change-preview)).
 
 ## Loading
 

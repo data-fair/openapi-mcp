@@ -4,6 +4,7 @@ import Debug from 'debug'
 import { loadSpec, resolveOperations } from './spec.ts'
 import { buildEditorGroup, type EditorEntry } from './editor/index.ts'
 import { resolveEditorOperations } from './editor/operations.ts'
+import { buildPreviewTool, type PreviewSource } from './preview/tool.ts'
 import { buildInput } from './input.ts'
 import { buildRequest } from './request.ts'
 import { resolveLabels, addLabelInputs, checkLabels, type ResolvedLabel } from './labels.ts'
@@ -301,13 +302,21 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
       failed(op, err)
     }
   }
+  const previews: PreviewSource[] = []
   if (entries.length) {
     const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema })
     const clash = group.tools.find(t => tools.some(other => other.name === t.name))
     if (clash) throw new Error(`${clash.name}: an operation's tool has the name of a form tool`)
     tools.push(...group.tools)
+    previews.push(...group.previews)
     for (const { op } of entries) toolsByOp.set(op, group.tools.map(t => t.name))
     editorSkills.push(editorSkill(group.skill, group.tools.map(t => t.name), group.forms))
+  }
+  // One read-only tool previewing every covered write; its name is reserved while it exists.
+  const previewTool = buildPreviewTool(previews)
+  if (previewTool) {
+    if (tools.some(t => t.name === previewTool.name)) throw new Error(`${previewTool.name}: an operation's tool has the name of the preview tool`)
+    tools.push(previewTool)
   }
   // Relative skill links resolve against the document's URL, else its server URL taken as a
   // directory: `…/api/v1` + `agents/skills/x.md` is `…/api/v1/agents/skills/x.md`.

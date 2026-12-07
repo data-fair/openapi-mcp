@@ -11,6 +11,7 @@ import { load } from '../src/load.ts'
 import type { ToolSet } from '../src/types.ts'
 import { createMcpServer, createMcpHttpHandler } from '../src/adapters/mcp.ts'
 import { instructions, toMcpServer } from '../src/adapters/server.ts'
+import { PREVIEW_META } from '../src/preview/tool.ts'
 
 const petstore = JSON.parse(await readFile(new URL('./fixtures/petstore.json', import.meta.url), 'utf8'))
 const upstream: Request[] = []
@@ -43,6 +44,20 @@ describe('mcp adapter over a tool set (in-memory, 2025 era)', () => {
     assert.deepEqual(tools[0].annotations, { readOnlyHint: true, destructiveHint: false })
     assert.deepEqual(tools[0]._meta, { 'anthropic/inputExamples': [{ query: 'rex', size: 5 }] })
     assert.deepEqual(client.getServerCapabilities()?.extensions, { 'io.modelcontextprotocol/skills': {} })
+  })
+  it('lists a tool\'s own meta beside its examples', async () => {
+    const tool = {
+      name: 'form_setData',
+      description: 'Sets fields.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { readOnlyHint: false },
+      examples: [{ data: {} }],
+      meta: { [PREVIEW_META]: { tool: 'preview_change' } },
+      execute: async () => ({ text: 'ok' })
+    }
+    const { client } = await inMemory({ tools: [tool], skills: [], guides: [] })
+    const { tools } = await client.listTools()
+    assert.deepEqual(tools[0]._meta, { 'anthropic/inputExamples': [{ data: {} }], 'data-fair/preview': { tool: 'preview_change' } })
   })
   it('calls tools, reports validation errors and unknown tools as isError', async () => {
     const { client } = await inMemory()

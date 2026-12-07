@@ -43,12 +43,12 @@ const fetchFn = (async (input: Request) => {
 }) as unknown as typeof globalThis.fetch
 
 describe('editor tool group', () => {
-  it('produces the eight form tools', async () => {
+  it('produces the eight form tools and the preview tool', async () => {
     const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
     assert.deepEqual(tools.map(t => t.name).sort(), [
       'form_describeState', 'form_editArray', 'form_getData',
       'form_getFieldSuggestions', 'form_reloadForm', 'form_saveForm',
-      'form_setData', 'form_setFieldValue'
+      'form_setData', 'form_setFieldValue', 'preview_change'
     ].sort())
   })
 
@@ -68,7 +68,7 @@ describe('editor tool group', () => {
 
   it('every tool takes form and the write operation path parameters', async () => {
     const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
-    for (const tool of tools) {
+    for (const tool of tools.filter(t => t.name.startsWith('form_'))) {
       assert.deepEqual(tool.inputSchema.properties.form.enum, ['item'])
       assert.equal(tool.inputSchema.properties.id !== undefined, true, `${tool.name} should take id`)
       assert.equal(tool.inputSchema.properties.lineId !== undefined, true, `${tool.name} should take lineId`)
@@ -123,7 +123,7 @@ describe('editor tool group', () => {
 
   it('publishes form-neutral descriptions, the form titles in the form argument', async () => {
     const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
-    for (const tool of tools) {
+    for (const tool of tools.filter(t => t.name.startsWith('form_'))) {
       assert.doesNotMatch(tool.description, /Edit a record|FORMTITLESENTINEL/, tool.name)
       assert.match(tool.inputSchema.properties.form.description, /"item": Edit a record/)
     }
@@ -246,9 +246,9 @@ describe('editor group over several operations', () => {
     }
   }
 
-  it('publishes one group of eight tools and one skill for every form', async () => {
+  it('publishes one group of eight tools, the preview tool and one skill for every form', async () => {
     const { tools, skills } = await load(multi, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
-    assert.equal(tools.length, 8)
+    assert.equal(tools.length, 9)
     const set = tools.find(t => t.name === 'form_setFieldValue')!
     assert.deepEqual(set.inputSchema.properties.form.enum, ['item', 'settings'])
     assert.deepEqual(set.inputSchema.required, ['form', 'id', 'path'])
@@ -270,11 +270,13 @@ describe('editor group over several operations', () => {
   it('narrows the form argument to the forms a token\'s scopes grant', async () => {
     const toolSet = await load(multi, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
     const scoped = toolsForScopes(toolSet, ['settings:write'])
-    assert.equal(scoped.tools.length, 8)
+    assert.equal(scoped.tools.length, 9)
     const set = scoped.tools.find(t => t.name === 'form_setFieldValue')!
     assert.deepEqual(set.inputSchema.properties.form.enum, ['settings'])
     assert.equal(set.annotations.title, 'Settings — set a field')
     assert.match((await set.execute({ form: 'item', id: 'c', lineId: 'l', path: '/nom', value: 'x' })).text, /must name one of the forms/)
+    const preview = scoped.tools.find(t => t.name === 'preview_change')!
+    assert.match((await preview.execute({ tool: 'form_setFieldValue', arguments: { form: 'item', id: 'c', lineId: 'l', path: '/nom', value: 'x' } })).text, /must name one of the forms: "settings"/)
     assert.deepEqual(toolsForScopes(toolSet, ['other']).tools, [])
     assert.deepEqual(toolsForScopes(toolSet, ['other']).skills, [])
   })

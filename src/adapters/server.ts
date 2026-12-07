@@ -61,15 +61,18 @@ export function toMcpServer (toolSet: ToolSet, server: Server, options: { ctx?: 
   const failed = new Map(toolSet.skills.filter(s => s.error).map(s => [skillUri(s), s]))
 
   server.setRequestHandler('tools/list', async () => ({
-    tools: toolSet.tools.map(t => ({
-      name: t.name,
-      title: t.title,
-      description: t.description,
-      inputSchema: t.inputSchema as any,
-      outputSchema: t.outputSchema as any,
-      annotations: t.annotations,
-      _meta: t.examples ? { 'anthropic/inputExamples': t.examples } : undefined
-    }))
+    tools: toolSet.tools.map(t => {
+      const meta = { ...(t.examples ? { 'anthropic/inputExamples': t.examples } : {}), ...t.meta }
+      return {
+        name: t.name,
+        title: t.title,
+        description: t.description,
+        inputSchema: t.inputSchema as any,
+        outputSchema: t.outputSchema as any,
+        annotations: t.annotations,
+        _meta: Object.keys(meta).length ? meta : undefined
+      }
+    })
   }))
   server.setRequestHandler('tools/call', async (req) => {
     const tool = toolSet.tools.find(t => t.name === req.params.name)

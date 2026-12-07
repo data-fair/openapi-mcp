@@ -24,7 +24,7 @@ describe('bridgeTool', () => {
     execute: async (args: any) => ({ content: [{ type: 'text', text: `got ${JSON.stringify(args)}` }] })
   }
   const form = (name: string, pathParams: any[], extra: Partial<EditorForm> = {}): EditorForm => ({
-    name, title: name.toUpperCase(), pathParams, resolve: async () => formTool, ...extra
+    name, title: name.toUpperCase(), pathParams, resolve: async () => formTool, preview: async () => { throw new Error('unused') }, ...extra
   })
   const line = form('item', [
     { name: 'id', schema: { type: 'string', title: 'Collection' }, required: true, description: 'the collection' },
@@ -116,7 +116,7 @@ describe('isReadOnlyFormTool', () => {
     }
   })
 
-  const unused = (name: string, extra: Partial<EditorForm> = {}): EditorForm => ({ name, title: 'Page', pathParams: [], resolve: async () => { throw new Error('unused') }, ...extra })
+  const unused = (name: string, extra: Partial<EditorForm> = {}): EditorForm => ({ name, title: 'Page', pathParams: [], resolve: async () => { throw new Error('unused') }, preview: async () => { throw new Error('unused') }, ...extra })
   const tool = (name: string, forms: EditorForm[], locale?: string) => bridgeTool({ name, description: '', execute: async () => ({}) }, forms, locale)
 
   it('gives the bridged tool its annotation', () => {

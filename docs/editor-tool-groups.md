@@ -35,9 +35,16 @@ x-agent:
 - `schemaParams`: fixed parameter values for that operation.
 - `readOperation`: the operation loading the current document. Absent, the session starts from
   `{}` with no request: a create.
+- `label: { operation, field? }`: how the name of the document is read, a string at the JSON pointer
+  `field` of a GET's response (absent: the whole response). Shown by a [change preview](#change-preview);
+  it adds no input to the form tools.
+- `live: { operation, field? }`: how the live version of the document is read, when the form edits a
+  draft of it. A change preview then says whether the result equals it.
 
 The write operation needs an `application/json` request body. A named operation must exist, and
-may only ask for path parameters the write operation has, matched by name. Both are checked at load.
+may only ask for path parameters the write operation has, matched by name; `label` and `live` name a
+GET, and their `field` must be in its declared response schema (a string, for `label`). All are
+checked at load.
 
 ## The tools
 
@@ -99,6 +106,29 @@ response has no body or is another resource (an acknowledgment, an envelope: few
 the top-level keys shared with what was sent), the form keeps what was sent and the result of a
 document's save says to call `form_reloadForm` with its `form` to read what the server stored. A session that creates
 records empties its form after each save either way.
+
+## Change preview
+
+A document with an editor group also has `preview_change` (`readOnlyHint: true`), for whoever
+approves a call rather than for the agent making it: `{ tool, arguments }` answers what a call of
+one of the five writes (`form_setFieldValue`, `form_setData`, `form_editArray`, `form_saveForm`,
+`form_reloadForm`) would change, and changes nothing. Each write carries
+`_meta: { "data-fair/preview": { "tool": "preview_change" } }` in `tools/list`.
+
+The call is checked as the form tool checks it (`form`, path parameters), then run dry on the
+caller's session (`@json-layout/agents` ≥ 0.6, `FormSession.preview`), which is opened if needed.
+A write that does not save is measured against the session's data; a write that saves, and
+`form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying the session held
+earlier edits the save carries along; `form_reloadForm` against a fresh read of the document.
+
+The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and a short text:
+`target` (the form's title, the `label` read, `draft` when `live` is declared), `summary` (counts
+of changed, added and removed fields and lines, `noChange`, `equalsLive` when `live` is declared:
+the result equals the live version, `readOnly` fields aside), `changes` per JSON pointer with the
+field's schema title, and `cut` when they were capped. The reads use the call's context; a failed
+`label` or `live` read leaves its field out. A call the form tool would refuse, or that the
+session cannot preview, is an `isError` result. `preview_change` is offered to a token for the
+forms its scopes grant, like the form tools.
 
 ## The schema
 

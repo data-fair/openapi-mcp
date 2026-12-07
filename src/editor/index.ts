@@ -1,9 +1,12 @@
 import { buildSessionSpec, createSchemaRegistry, type EditorContext } from './session-spec.ts'
-import { bridgeTool, neutralText, FORM_ARG, FORM_PREFIX, type EditorForm, type FormTool } from './bridge.ts'
+import { bridgeTool, formPreviewSource, isReadOnlyFormTool, neutralText, FORM_ARG, FORM_PREFIX, type EditorForm, type FormTool } from './bridge.ts'
 import { uncheckedLine } from './server-copy.ts'
 import { localize } from '../localize.ts'
-import type { EditorOperations } from './operations.ts'
-import type { Tool } from '../types.ts'
+import { readField } from '../labels.ts'
+import { diffValues, sameValue, withoutReadOnly } from '../preview/diff.ts'
+import type { PreviewSource } from '../preview/tool.ts'
+import type { EditorOperations, EditorRead } from './operations.ts'
+import type { CallContext, JsonSchema, Tool } from '../types.ts'
 
 /** Stands for the form title in the bootstrap session's text, then taken out by neutralText. */
 const SENTINEL = 'FORMTITLESENTINEL'
@@ -28,6 +31,8 @@ export interface EditorEntry {
 
 export interface EditorGroup {
   tools: Tool[]
+  /** what a call of each write tool would change: one source per write verb */
+  previews: PreviewSource[]
   /** the json-layout fill-form skill over every form, with each declared schema's guide */
   skill: string
   /** each form's value of `form` and its title */
@@ -57,21 +62,58 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
   const forms: EditorForm[] = entries.map(({ ops }) => {
     const op = ops.write
     const pathParams = op.params.filter(p => p.in === 'path')
+    const title = localize(op.agent.title, ctx.locale) ?? op.operationId
+    // One session per caller, form and record: two users editing the same record must not
+    // share one. Without an identity the process is one caller (stdio) and sessions are global.
+    const openSession = (pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<any> => {
+      const key = `${callCtx?.identity ?? ''}:${op.toolName}:${pathParams.map(p => String(pathValues[p.name])).join(':')}`
+      return store.getOrCreate(key, async () => {
+        const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { created.uncheckedSave = true }) as any)
+        await created.open()
+        return created
+      })
+    }
+    // A declared read of the target, with the call's context; a failed one is no value.
+    const readTarget = async (read: EditorRead | undefined, pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<{ value: unknown } | undefined> => {
+      if (!read) return undefined
+      const own: Record<string, unknown> = {}
+      for (const p of read.op.params) if (p.in === 'path') own[p.name] = pathValues[p.name]
+      try {
+        const result = await readField(read.op, own, read.field, callCtx, ctx.fetch, ctx.baseUrl)
+        return 'error' in result ? undefined : result
+      } catch {
+        return undefined
+      }
+    }
     return {
       name: op.toolName,
-      title: localize(op.agent.title, ctx.locale) ?? op.operationId,
+      title,
       pathParams,
       openWorldHint: op.agent.annotations?.openWorldHint,
       security: op.security,
+      async preview (toolName, pathValues, args, callCtx) {
+        const reads = Promise.all([readTarget(ops.label, pathValues, callCtx), readTarget(ops.live, pathValues, callCtx)])
+        const session = await openSession(pathValues, callCtx)
+        const previewed = await session.preview(toolName, args)
+        // the session's own schema: what its form validates, refs and readOnly included
+        const schema: JsonSchema | undefined = session.layout?.compiledLayout?.schema
+        const diff = diffValues(previewed.before, previewed.after, schema)
+        const [label, live] = await reads
+        return {
+          target: { title, ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}) },
+          summary: {
+            fields: diff.fields,
+            lines: diff.lines,
+            noChange: diff.changes.length === 0 && !diff.cut,
+            ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(live.value, schema)) } : {}),
+            ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
+          },
+          changes: diff.changes,
+          cut: diff.cut
+        }
+      },
       async resolve (toolName, pathValues, callCtx) {
-        // One session per caller, form and record: two users editing the same record must not
-        // share one. Without an identity the process is one caller (stdio) and sessions are global.
-        const key = `${callCtx?.identity ?? ''}:${op.toolName}:${pathParams.map(p => String(pathValues[p.name])).join(':')}`
-        const session = await store.getOrCreate(key, async () => {
-          const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { created.uncheckedSave = true }) as any)
-          await created.open()
-          return created
-        })
+        const session = await openSession(pathValues, callCtx)
         const tool: FormTool | undefined = session.getTools().find((t: FormTool) => t.name === toolName)
         if (!tool) throw new Error(`the session has no tool named "${toolName}"`)
         // A session that creates records empties its form after a save: nothing to check.
@@ -92,7 +134,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
   })
 
   const tools = descriptors.map(descriptor => bridgeTool(descriptor, forms, ctx.locale))
-  return { tools, skill: groupSkill(genericSkill, entries, forms, ctx.locale), forms: forms.map(f => ({ name: f.name, title: f.title })) }
+  const previews = descriptors.filter(d => !isReadOnlyFormTool(d.name)).map(d => formPreviewSource(d.name, forms))
+  return { tools, previews, skill: groupSkill(genericSkill, entries, forms, ctx.locale), forms: forms.map(f => ({ name: f.name, title: f.title })) }
 }
 
 /** The generic guide to the tools, then the forms and the guide of each declared schema. */

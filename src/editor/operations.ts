@@ -1,14 +1,35 @@
 import { resolveOperationById } from '../spec.ts'
 import { buildRequest } from '../request.ts'
+import { checkReadField } from '../labels.ts'
 import type { Binding } from '../input.ts'
-import type { AgentEditor, JsonSchema, ResolvedOperation } from '../types.ts'
+import type { AgentEditor, AgentRead, JsonSchema, ResolvedOperation } from '../types.ts'
+
+/** A read of the edited document's target: a GET and a pointer into its response. */
+export interface EditorRead {
+  op: ResolvedOperation
+  field?: string
+}
 
 export interface EditorOperations {
   write: ResolvedOperation
   schema?: ResolvedOperation
   read?: ResolvedOperation
+  /** reads the name of the document, a string */
+  label?: EditorRead
+  /** reads the live version of the document the form edits a draft of */
+  live?: EditorRead
   /** the write operation's path parameter names, in declared order */
   pathParamNames: string[]
+}
+
+/** A declared `label` or `live` read, checked as a checked label's read is: a GET, its field in its response. */
+function namedRead (doc: JsonSchema, read: AgentRead | undefined, write: ResolvedOperation, pathParamNames: string[], role: 'label' | 'live'): EditorRead | undefined {
+  const op = named(doc, read?.operation, write, pathParamNames, role)
+  if (!op) return undefined
+  const at = `${write.operationId}: editor.${role}`
+  if (op.method !== 'GET') throw new Error(`${at} names "${op.operationId}", a ${op.method}: a read is a GET`)
+  checkReadField(op, read!.field, at, role === 'label')
+  return { op, ...(read!.field ? { field: read!.field } : {}) }
 }
 
 function named (doc: JsonSchema, operationId: string | undefined, write: ResolvedOperation, pathParamNames: string[], role: string): ResolvedOperation | undefined {
@@ -34,6 +55,8 @@ export function resolveEditorOperations (write: ResolvedOperation, doc: JsonSche
     write,
     schema: named(doc, editor.schemaOperation, write, pathParamNames, 'schemaOperation'),
     read: named(doc, editor.readOperation, write, pathParamNames, 'readOperation'),
+    label: namedRead(doc, editor.label, write, pathParamNames, 'label'),
+    live: namedRead(doc, editor.live, write, pathParamNames, 'live'),
     pathParamNames
   }
 }

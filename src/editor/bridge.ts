@@ -1,6 +1,8 @@
 import { currentCall } from '../context.ts'
 import { granted } from '../scopes.ts'
 import { localize } from '../localize.ts'
+import { previewMeta, type PreviewSource } from '../preview/tool.ts'
+import type { ChangePreview } from '../preview/types.ts'
 import type { CallContext, JsonSchema, ResolvedParam, SecurityRequirement, Tool, ToolAnnotations, ToolResult } from '../types.ts'
 
 /** The shape @json-layout/agents hands us; typed here so this module need not import the optional peer. */
@@ -29,6 +31,8 @@ export interface EditorForm {
   security?: SecurityRequirement[]
   /** opens or resumes the session for these path values and returns its tool of that name */
   resolve (toolName: string, pathValues: Record<string, unknown>, ctx: CallContext | undefined): Promise<FormTool>
+  /** what a call of the session's tool of that name would change, the session left as it is */
+  preview (toolName: string, pathValues: Record<string, unknown>, args: Record<string, unknown>, ctx: CallContext | undefined): Promise<ChangePreview>
 }
 
 export function toToolResult (result: { content?: { type: string, text?: string }[], isError?: boolean }): ToolResult {
@@ -130,6 +134,53 @@ function pathProperties (forms: EditorForm[], locale?: string): { properties: Re
 }
 
 /**
+ * A form tool call's `form` and path parameters, checked: the form, the values naming its
+ * document, and the arguments the package tool gets. Or the refusal's text.
+ */
+function formCall (forms: EditorForm[], params: Record<string, unknown>): { form: EditorForm, pathValues: Record<string, unknown>, rest: Record<string, unknown> } | { error: string } {
+  const form = forms.find(f => f.name === params?.[FORM_ARG])
+  if (!form) return { error: `"${FORM_ARG}" must name one of the forms: ${formList(forms)}.` }
+  const allPathNames = [...new Set(forms.flatMap(f => f.pathParams.map(p => p.name)))]
+  const own = new Set(form.pathParams.map(p => p.name))
+  const foreign = allPathNames.filter(n => !own.has(n) && params[n] !== undefined && params[n] !== null)
+  if (foreign.length) return { error: `Form "${form.name}" takes no parameter ${foreign.map(n => `"${n}"`).join(', ')}.` }
+  const pathValues: Record<string, unknown> = {}
+  for (const p of form.pathParams) {
+    const value = params[p.name]
+    if (value === undefined || value === null) return { error: `Missing required parameter "${p.name}" of form "${form.name}".` }
+    pathValues[p.name] = value
+  }
+  const rest = { ...params }
+  delete rest[FORM_ARG]
+  for (const n of allPathNames) delete rest[n]
+  return { form, pathValues, rest }
+}
+
+/**
+ * What a call of the form tool `toolName` would change, over the same forms as the tool: the
+ * call is checked as the tool checks it, then previewed on the caller's session.
+ */
+export function formPreviewSource (toolName: string, forms: EditorForm[]): PreviewSource {
+  const source: PreviewSource = {
+    toolName,
+    security: mergedSecurity(forms),
+    // as the tool narrows `form`: a token previews only the forms it may edit
+    forScopes (scopes) {
+      const kept = forms.filter(f => granted(f.security, scopes))
+      if (!kept.length) return undefined
+      return kept.length === forms.length ? source : formPreviewSource(toolName, kept)
+    },
+    async preview (args, ctx) {
+      const parsed = formCall(forms, args)
+      if ('error' in parsed) throw new Error(parsed.error)
+      const { form, pathValues, rest } = parsed
+      return await currentCall.run(ctx, () => form.preview(toolName, pathValues, rest, ctx))
+    }
+  }
+  return source
+}
+
+/**
  * One package tool over every form of a document.
  *
  * The package's tools have fixed input schemas and no notion of which form or record is
@@ -139,7 +190,6 @@ function pathProperties (forms: EditorForm[], locale?: string): { properties: Re
  */
 export function bridgeTool (descriptor: FormTool, forms: EditorForm[], locale?: string): Tool {
   const paths = pathProperties(forms, locale)
-  const allPathNames = Object.keys(paths.properties)
   // One form left (a single editor, or a token granted one): the card can name it.
   const heading = forms.length === 1 ? forms[0].title : FORM_GROUP_LABEL[lang(locale)]
   const title = formToolTitle(descriptor.name, heading, locale)
@@ -164,26 +214,17 @@ export function bridgeTool (descriptor: FormTool, forms: EditorForm[], locale?: 
     },
     annotations: { ...(title ? { title } : {}), readOnlyHint: isReadOnlyFormTool(descriptor.name), ...(openWorldHint === undefined ? {} : { openWorldHint }) } satisfies ToolAnnotations,
     security: mergedSecurity(forms),
+    // every write is covered by a form preview source (formPreviewSource)
+    ...(isReadOnlyFormTool(descriptor.name) ? {} : { meta: previewMeta() }),
     forScopes (scopes) {
       const kept = forms.filter(f => granted(f.security, scopes))
       if (!kept.length) return undefined
       return kept.length === forms.length ? tool : bridgeTool(descriptor, kept, locale)
     },
     async execute (params: Record<string, unknown>, ctx?: CallContext): Promise<ToolResult> {
-      const form = forms.find(f => f.name === params?.[FORM_ARG])
-      if (!form) return { isError: true, text: `"${FORM_ARG}" must name one of the forms: ${formList(forms)}.` }
-      const own = new Set(form.pathParams.map(p => p.name))
-      const foreign = allPathNames.filter(n => !own.has(n) && params[n] !== undefined && params[n] !== null)
-      if (foreign.length) return { isError: true, text: `Form "${form.name}" takes no parameter ${foreign.map(n => `"${n}"`).join(', ')}.` }
-      const pathValues: Record<string, unknown> = {}
-      for (const p of form.pathParams) {
-        const value = params[p.name]
-        if (value === undefined || value === null) return { isError: true, text: `Missing required parameter "${p.name}" of form "${form.name}".` }
-        pathValues[p.name] = value
-      }
-      const rest = { ...params }
-      delete rest[FORM_ARG]
-      for (const n of allPathNames) delete rest[n]
+      const parsed = formCall(forms, params)
+      if ('error' in parsed) return { isError: true, text: parsed.error }
+      const { form, pathValues, rest } = parsed
       try {
         // The session's own requests (schema, load, save) carry this call's context:
         // credentials captured when the session was opened may have expired.

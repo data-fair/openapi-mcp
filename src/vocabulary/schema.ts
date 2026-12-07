@@ -24,6 +24,16 @@ const security: JsonSchema = {
   items: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }
 }
 
+const read: JsonSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['operation'],
+  properties: {
+    operation: { type: 'string' },
+    field: { type: 'string', pattern: '^(/[^/]+)+$' }
+  }
+}
+
 export const paramOverrideSchema: JsonSchema = {
   type: 'object',
   additionalProperties: false,
@@ -122,7 +132,9 @@ export const operationSchema: JsonSchema = {
           properties: {
             schemaOperation: { type: 'string' },
             schemaParams: { type: 'object' },
-            readOperation: { type: 'string' }
+            readOperation: { type: 'string' },
+            label: read,
+            live: read
           }
         }
       ]

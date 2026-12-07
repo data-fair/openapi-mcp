@@ -112,6 +112,19 @@ export interface AgentEditor {
   schemaParams?: Record<string, unknown>
   /** operationId that loads the document being edited; absent means a create */
   readOperation?: string
+  /** how the name of the document being edited is read, a string: shown by a change preview */
+  label?: AgentRead
+  /** how the live version of the document is read, when the form edits a draft of it */
+  live?: AgentRead
+}
+
+/**
+ * A read of the target of a write: `operation`, a GET whose path parameters the write supplies,
+ * and `field`, a JSON pointer into its response (absent: the whole response).
+ */
+export interface AgentRead {
+  operation: string
+  field?: string
 }
 
 /**
@@ -238,6 +251,8 @@ export interface Tool {
    * reading `security`.
    */
   forScopes?: (scopes: string[]) => Tool | undefined
+  /** published as the tool's MCP `_meta`, beside the examples */
+  meta?: Record<string, unknown>
   execute (params: Record<string, unknown>, ctx?: CallContext): Promise<ToolResult>
 }
 

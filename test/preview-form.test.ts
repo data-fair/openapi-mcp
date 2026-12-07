@@ -1,0 +1,200 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { load } from '../src/load.ts'
+import { toolsForScopes } from '../src/scopes.ts'
+import { PREVIEW_META } from '../src/preview/tool.ts'
+import type { ToolSet } from '../src/types.ts'
+
+const ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', title: 'Title' },
+    text: { type: 'string', title: 'Text' },
+    updatedAt: { type: 'string', readOnly: true }
+  }
+}
+
+const doc = {
+  openapi: '3.1.0',
+  info: { title: 't', version: '1' },
+  paths: {
+    '/items/{id}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      get: { operationId: 'readLive', responses: { 200: { description: 'ok', content: { 'application/json': { schema: ITEM_SCHEMA } } } } }
+    },
+    '/items/{id}/meta': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      get: { operationId: 'readMeta', responses: { 200: { description: 'ok', content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string' } } } } } } } }
+    },
+    '/items/{id}/draft': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      get: { operationId: 'readDraft', responses: { 200: { description: 'ok', content: { 'application/json': { schema: ITEM_SCHEMA } } } } },
+      put: {
+        operationId: 'updateDraft',
+        requestBody: { content: { 'application/json': { schema: ITEM_SCHEMA } } },
+        responses: { 200: { description: 'ok' } },
+        'x-agent': {
+          name: 'item',
+          title: { en: 'Edit an item' },
+          editor: { readOperation: 'readDraft', label: { operation: 'readMeta', field: '/name' }, live: { operation: 'readLive' } }
+        }
+      }
+    }
+  }
+}
+
+const LIVE = { title: 'Item one', text: 'live\ntext', updatedAt: 'l1' }
+
+function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean } = {}) {
+  const calls: { method: string, url: string, cookie: string | null }[] = []
+  let draft: Record<string, unknown> = { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
+  const fetchFn = (async (input: Request) => {
+    calls.push({ method: input.method, url: input.url, cookie: input.headers.get('cookie') })
+    const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } })
+    if (input.method === 'PUT') { draft = { ...(await input.json() as Record<string, unknown>), updatedAt: 'd2' }; return json(draft) }
+    if (input.url.endsWith('/draft')) return json(draft)
+    if (options.failReads) return new Response('down', { status: 503 })
+    if (input.url.endsWith('/meta')) return json({ name: 'Item one' })
+    return json(LIVE)
+  }) as unknown as typeof globalThis.fetch
+  return { calls, fetchFn, open: () => load(source, { fetch: fetchFn, baseUrl: 'https://api.test/v1' }) }
+}
+
+const call = (toolSet: ToolSet, name: string, args: Record<string, unknown>) => toolSet.tools.find(t => t.name === name)!.execute(args)
+
+describe('preview_change over form sessions', () => {
+  it('a covered form tool carries the marker and preview_change is read-only', async () => {
+    const toolSet = await fixture().open()
+    const tool = (name: string) => toolSet.tools.find(t => t.name === name)!
+    for (const name of ['form_setFieldValue', 'form_setData', 'form_editArray', 'form_saveForm', 'form_reloadForm']) {
+      assert.deepEqual(tool(name).meta, { [PREVIEW_META]: { tool: 'preview_change' } }, name)
+    }
+    assert.equal(tool('form_getData').meta, undefined)
+    assert.equal(tool('preview_change').annotations.readOnlyHint, true)
+    assert.deepEqual(tool('preview_change').inputSchema.required, ['tool', 'arguments'])
+    assert.deepEqual(tool('preview_change').inputSchema.properties.tool.enum.toSorted(), ['form_editArray', 'form_reloadForm', 'form_saveForm', 'form_setData', 'form_setFieldValue'])
+  })
+
+  it('preview of a field change names the target and gives the diff', async () => {
+    const toolSet = await fixture().open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'a\nb\nc' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.target.title, 'Edit an item')
+    assert.equal(r.structuredContent.target.label, 'Item one')
+    assert.equal(r.structuredContent.target.draft, true)
+    assert.deepEqual(r.structuredContent.summary.lines, { added: 1, removed: 0, unchanged: 2 })
+    assert.equal(r.structuredContent.summary.equalsLive, false)
+    assert.equal(r.structuredContent.summary.noChange, false)
+    assert.deepEqual(r.structuredContent.changes, [{ path: '/text', title: 'Text', kind: 'text', lines: [{ op: '+', text: 'b' }], unchanged: 2 }])
+    assert.match(r.text, /\/text/)
+  })
+
+  it('a preview opens a session when none is open and changes nothing', async () => {
+    const f = fixture()
+    const toolSet = await f.open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: 'Other', save: true } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.deepEqual(r.structuredContent.changes, [{ path: '/title', title: 'Title', kind: 'value', before: 'Item one', after: 'Other' }])
+    const data = await call(toolSet, 'form_getData', { form: 'item', id: 'i1' })
+    assert.match(data.text, /Item one/)
+    assert.doesNotMatch(data.text, /Other/)
+    assert.deepEqual(f.calls.filter(c => c.method !== 'GET'), [])
+  })
+
+  it('unsaved edits are the before of a non-saving call', async () => {
+    const toolSet = await fixture().open()
+    const set = await call(toolSet, 'form_setFieldValue', { form: 'item', id: 'i1', path: '/title', value: 'B' })
+    assert.equal(set.isError, undefined, set.text)
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'a\nb\nc' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.deepEqual(r.structuredContent.changes.map((c: any) => c.path), ['/text'])
+    assert.equal(r.structuredContent.summary.unsavedIncluded, undefined)
+    // a saving write measures against the server copy and carries the earlier edit along
+    const saving: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'a\nb\nc', save: true } })
+    assert.equal(saving.isError, undefined, saving.text)
+    assert.deepEqual(saving.structuredContent.changes.map((c: any) => c.path).sort(), ['/text', '/title'])
+    assert.equal(saving.structuredContent.summary.unsavedIncluded, true)
+    // saveForm's whole change is the unsaved edits
+    const save: any = await call(toolSet, 'preview_change', { tool: 'form_saveForm', arguments: { form: 'item', id: 'i1' } })
+    assert.deepEqual(save.structuredContent.changes.map((c: any) => c.path), ['/title'])
+    assert.equal(save.structuredContent.summary.unsavedIncluded, false)
+  })
+
+  it('restoring the live content says equalsLive', async () => {
+    const toolSet = await fixture().open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: LIVE } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.summary.equalsLive, true)
+    assert.equal(r.structuredContent.summary.noChange, false)
+  })
+
+  it('a call changing nothing says noChange, and a form without live has no draft nor equalsLive', async () => {
+    const plain = structuredClone(doc) as any
+    delete plain.paths['/items/{id}/draft'].put['x-agent'].editor.live
+    const toolSet = await fixture(plain).open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: 'Item one' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.summary.noChange, true)
+    assert.equal(r.structuredContent.target.draft, undefined)
+    assert.equal('equalsLive' in r.structuredContent.summary, false)
+  })
+
+  it('a failed label or live read leaves its field out, the preview stands', async () => {
+    const f = fixture(doc, { failReads: true })
+    const toolSet = await f.open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal('label' in r.structuredContent.target, false)
+    assert.equal('equalsLive' in r.structuredContent.summary, false)
+    assert.equal(r.structuredContent.target.draft, true)
+    assert.equal(r.structuredContent.summary.noChange, true)
+  })
+
+  it('the reads carry the call\'s context', async () => {
+    const f = fixture()
+    const toolSet = await f.open()
+    const tool = toolSet.tools.find(t => t.name === 'preview_change')!
+    await tool.execute({ tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } }, { headers: { cookie: 'who=alice' } })
+    assert.ok(f.calls.length >= 3)
+    for (const c of f.calls) assert.equal(c.cookie, 'who=alice', c.url)
+  })
+
+  it('preview_change refuses an unknown tool, a missing path parameter and an invalid path as errors', async () => {
+    const toolSet = await fixture().open()
+    for (const args of [
+      { tool: 'form_getData', arguments: { form: 'item', id: 'i1' } },
+      { tool: 'nope', arguments: {} },
+      { tool: 'form_setFieldValue', arguments: { form: 'item', path: '/text', value: 'x' } },
+      { tool: 'form_setFieldValue', arguments: { form: 'other', id: 'i1', path: '/text', value: 'x' } },
+      { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/nope/deep', value: 'x' } },
+      { tool: 'form_setFieldValue' }
+    ]) {
+      const r = await call(toolSet, 'preview_change', args)
+      assert.equal(r.isError, true, JSON.stringify(args))
+      assert.ok(r.text.length > 0)
+    }
+  })
+
+  it('a document that names a plain tool preview_change fails the load', async () => {
+    const clash = structuredClone(doc) as any
+    clash.paths['/items/{id}'].get['x-agent'] = { name: 'preview_change' }
+    await assert.rejects(fixture(clash).open(), /preview_change/)
+  })
+
+  it('a read declared on an operation that does not exist fails the load', async () => {
+    const bad = structuredClone(doc) as any
+    bad.paths['/items/{id}/draft'].put['x-agent'].editor.live = { operation: 'missing' }
+    await assert.rejects(fixture(bad).open(), /editor\.live names "missing"/)
+    const badField = structuredClone(doc) as any
+    badField.paths['/items/{id}/draft'].put['x-agent'].editor.label = { operation: 'readMeta', field: '/nope' }
+    await assert.rejects(fixture(badField).open(), /field "\/nope"/)
+  })
+
+  it('scopes: preview_change is absent for a token that is granted no form', async () => {
+    const secured = structuredClone(doc) as any
+    secured.paths['/items/{id}/draft'].put.security = [{ oauth2: ['items:write'] }]
+    const toolSet = await fixture(secured).open()
+    assert.equal(toolsForScopes(toolSet, ['other']).tools.some(t => t.name === 'preview_change'), false)
+    assert.equal(toolsForScopes(toolSet, ['items:write']).tools.some(t => t.name === 'preview_change'), true)
+  })
+})

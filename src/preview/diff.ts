@@ -164,6 +164,13 @@ function strip (v: unknown, r: Resolved | undefined, root: JsonSchema | undefine
   return v
 }
 
+/** a value without the readOnly fields of `schema` (a document's root schema), at any depth */
+export const withoutReadOnly = (v: unknown, schema: JsonSchema | undefined): unknown =>
+  schema ? strip(v, resolve([schema], schema), schema) : v
+
+/** deep equality of two JSON values, whatever the order of their keys */
+export const sameValue = (a: unknown, b: unknown): boolean => stable(a) === stable(b)
+
 /** two items of a same-place run are the same block when they do not declare different types */
 const samePlace = (x: unknown, y: unknown) =>
   !(isObject(x) && isObject(y) && typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type)
