@@ -118,8 +118,8 @@ one of the five writes (`form_setFieldValue`, `form_setData`, `form_editArray`, 
 The call is checked as the form tool checks it (`form`, path parameters), then run dry on the
 caller's session (`@json-layout/agents` ≥ 0.6, `FormSession.preview`), which is opened if needed.
 A write that does not save is measured against the session's data; a write that saves, and
-`form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying the session held
-earlier edits the save carries along; `form_reloadForm` against a fresh read of the document.
+`form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying (for both) that the
+session held unsaved edits the save carries along; `form_reloadForm` against a fresh read of the document.
 
 The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and a short text:
 `target` (the form's title, the `label` read, `draft` when `live` is declared), `summary` (counts

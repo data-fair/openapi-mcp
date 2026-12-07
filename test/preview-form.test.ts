@@ -114,10 +114,10 @@ describe('preview_change over form sessions', () => {
     assert.equal(saving.isError, undefined, saving.text)
     assert.deepEqual(saving.structuredContent.changes.map((c: any) => c.path).sort(), ['/text', '/title'])
     assert.equal(saving.structuredContent.summary.unsavedIncluded, true)
-    // saveForm's whole change is the unsaved edits
+    // saveForm measures against the server copy too: the unsaved edit is its change
     const save: any = await call(toolSet, 'preview_change', { tool: 'form_saveForm', arguments: { form: 'item', id: 'i1' } })
     assert.deepEqual(save.structuredContent.changes.map((c: any) => c.path), ['/title'])
-    assert.equal(save.structuredContent.summary.unsavedIncluded, false)
+    assert.equal(save.structuredContent.summary.unsavedIncluded, true)
   })
 
   it('restoring the live content says equalsLive', async () => {
