@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { load } from '../src/load.ts'
+import { createFormSessions } from '../src/editor/form-sessions.ts'
 import { instructions } from '../src/adapters/server.ts'
 import { toolsForScopes } from '../src/scopes.ts'
 
@@ -106,15 +107,72 @@ describe('editor tool group', () => {
     assert.doesNotMatch(second.text, /post office/)
   })
 
-  it('keeps the unsaved edits of a session across a rebuild of the same document', async () => {
-    // a server that reloads its document when it changes rebuilt the form tools: an agent
-    // that had added a list item found "node not found" at the path the add had listed
-    const documentUrl = 'https://api.test/v1/rebuilt-api-docs.json'
-    const first = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+  it('keeps the unsaved edits of a session across the rebuilds that share its form sessions', async () => {
+    // a server that reloads its document when it changes rebuilds the form tools: with a store
+    // per build, an agent lost its unsaved edits mid-task
+    const formSessions = createFormSessions()
+    const first = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions })
     await first.tools.find(t => t.name === 'form_setFieldValue')!.execute({ form: 'item', id: 'cities', lineId: 'rebuilt', path: '/nom', value: 'Quimper' })
-    const second = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+    const second = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions })
     const result = await second.tools.find(t => t.name === 'form_getData')!.execute({ form: 'item', id: 'cities', lineId: 'rebuilt' })
     assert.match(result.text, /Quimper/)
+  })
+
+  it('shares no session between two loads of one document that do not share their form sessions', async () => {
+    // two loads with their own credentials: the second must not resume, nor save with, the first's session
+    const documentUrl = 'https://api.test/v1/api-docs.json'
+    const first = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+    await first.tools.find(t => t.name === 'form_setFieldValue')!.execute({ form: 'item', id: 'cities', lineId: 'isolated', path: '/nom', value: 'Quimper' })
+    const second = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', documentUrl })
+    const result = await second.tools.find(t => t.name === 'form_getData')!.execute({ form: 'item', id: 'cities', lineId: 'isolated' })
+    assert.doesNotMatch(result.text, /Quimper/)
+  })
+
+  it('drops and closes idle sessions, then tells the agent that comes back its unsaved edits were lost', async () => {
+    let now = 0
+    const formSessions = createFormSessions({ ttlMs: 1000, now: () => now })
+    const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions })
+    const set = tools.find(t => t.name === 'form_setFieldValue')!
+    const get = tools.find(t => t.name === 'form_getData')!
+    await set.execute({ form: 'item', id: 'cities', lineId: 'idle', path: '/nom', value: 'Quimper' })
+    await get.execute({ form: 'item', id: 'cities', lineId: 'untouched' })
+    assert.equal(formSessions.size, 2)
+    now = 120_000
+    assert.equal(formSessions.sweep(), 2)
+    assert.equal(formSessions.size, 0)
+    const back = await get.execute({ form: 'item', id: 'cities', lineId: 'idle' })
+    assert.match(back.text, /unsaved edits of this form were lost/)
+    assert.doesNotMatch(back.text, /Quimper/)
+    // told once, and not for a session that had nothing to lose
+    assert.doesNotMatch((await get.execute({ form: 'item', id: 'cities', lineId: 'idle' })).text, /were lost/)
+    assert.doesNotMatch((await get.execute({ form: 'item', id: 'cities', lineId: 'untouched' })).text, /were lost/)
+  })
+
+  it('a preview that reopens a dropped session leaves the lost edits to be told by the call', async () => {
+    let now = 0
+    const formSessions = createFormSessions({ ttlMs: 1000, now: () => now })
+    const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions })
+    const set = tools.find(t => t.name === 'form_setFieldValue')!
+    await set.execute({ form: 'item', id: 'cities', lineId: 'previewed', path: '/nom', value: 'Quimper' })
+    now = 120_000
+    formSessions.sweep()
+    // an approval review previews the call before it runs
+    const preview = tools.find(t => t.name === 'preview_change')!
+    await preview.execute({ tool: 'form_setFieldValue', arguments: { form: 'item', id: 'cities', lineId: 'previewed', path: '/nom', value: 'Brest' } })
+    const back = await set.execute({ form: 'item', id: 'cities', lineId: 'previewed', path: '/nom', value: 'Brest' })
+    assert.match(back.text, /unsaved edits of this form were lost/)
+  })
+
+  it('sweeps expired sessions on a call, with no timer', async () => {
+    let now = 0
+    const formSessions = createFormSessions({ ttlMs: 1000, now: () => now })
+    const { tools } = await load(doc, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions })
+    const get = tools.find(t => t.name === 'form_getData')!
+    await get.execute({ form: 'item', id: 'cities', lineId: 'a' })
+    await get.execute({ form: 'item', id: 'cities', lineId: 'b' })
+    now = 120_000
+    await get.execute({ form: 'item', id: 'cities', lineId: 'c' })
+    assert.equal(formSessions.size, 1)
   })
 
   it('publishes the tools and skill of a form that saves', async () => {

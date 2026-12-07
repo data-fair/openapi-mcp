@@ -9,6 +9,7 @@ import type { PreviewSource } from '../preview/tool.ts'
 import { PREVIEW_MAX_DEFAULT_PATHS } from '../preview/types.ts'
 import type { EditorOperations, EditorRead } from './operations.ts'
 import type { CallContext, JsonSchema, Tool } from '../types.ts'
+import { FormSessions } from './form-sessions.ts'
 
 /** Stands for the form title in the bootstrap session's text, then taken out by neutralText. */
 const SENTINEL = 'FORMTITLESENTINEL'
@@ -40,8 +41,6 @@ function asLoaded (session: any, value: unknown): unknown {
     return normalized(session, value)
   }
 }
-/** The form sessions of each document loaded with a URL, across the builds of its tools. */
-const documentStores = new Map<string, any>()
 
 const STUB_SPEC = {
   load: () => ({}),
@@ -81,18 +80,11 @@ export interface EditorGroup {
  * package rather than retyping them keeps the text an agent reads in one place.
  */
 export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorContext): Promise<EditorGroup> {
-  const { createFormSession, createSessionStore } = await import('@json-layout/agents')
+  const { createFormSession } = await import('@json-layout/agents')
   const registry = createSchemaRegistry()
-  // A server rebuilds its tools when its document changes: with a store per build, the edits
-  // an agent had not saved yet were dropped mid-task, and the next call on an item it had
-  // just added answered "node not found". The sessions of a document named by its URL
-  // outlive its builds; a session keeps the operations of the build that opened it.
-  let store = ctx.documentUrl !== undefined ? documentStores.get(ctx.documentUrl) : undefined
-  if (!store) {
-    store = createSessionStore<any>()
-    if (ctx.documentUrl !== undefined) documentStores.set(ctx.documentUrl, store)
-  }
-  const sessions = store
+  // The caller's sessions when it rebuilds the tools of one document (they outlive the build:
+  // an agent's unsaved edits survive it), else this build's own.
+  const sessions = ctx.sessions ?? new FormSessions()
 
   const bootstrap = createFormSession(STUB_SPEC as any)
   await bootstrap.open()
@@ -106,13 +98,18 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
     const title = localize(op.agent.title, ctx.locale) ?? op.operationId
     // One session per caller, form and record: two users editing the same record must not
     // share one. Without an identity the process is one caller (stdio) and sessions are global.
-    const openSession = (pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<any> => {
+    // A preview may open the session first: the notice of lost edits waits on the session for
+    // the call it previewed, which the agent reads.
+    const openSession = async (pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<{ session: any, lostEdits?: string }> => {
       const key = `${callCtx?.identity ?? ''}:${op.toolName}:${pathParams.map(p => String(pathValues[p.name])).join(':')}`
-      return store.getOrCreate(key, async () => {
+      const { session, lostEdits } = await sessions.resume(key, async () => {
         const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { const call = uncheckedCall.getStore(); if (call) call.unchecked = true }) as any)
         await created.open()
         return created
       })
+      const pending: string | undefined = lostEdits ?? session.pendingLostEdits
+      session.pendingLostEdits = undefined
+      return { session, ...(pending ? { lostEdits: pending } : {}) }
     }
     // A declared read of the target, with the call's context; a failed one is no value.
     const readTarget = async (readOnce: SharedReader, read: EditorRead | undefined, pathValues: Record<string, unknown>): Promise<{ value: unknown } | undefined> => {
@@ -136,7 +133,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         // label and live often name one GET: read it once
         const readOnce = sharedReader(callCtx, ctx.fetch, ctx.baseUrl)
         const reads = Promise.all([readTarget(readOnce, ops.label, pathValues), readTarget(readOnce, ops.live, pathValues)])
-        const session = await openSession(pathValues, callCtx)
+        const { session, lostEdits } = await openSession(pathValues, callCtx)
+        if (lostEdits) session.pendingLostEdits = lostEdits
         const previewed = await session.preview(toolName, args)
         // the session's own schema: what its form validates, refs and readOnly included
         const schema: JsonSchema | undefined = session.layout?.compiledLayout?.schema
@@ -169,10 +167,13 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         }
       },
       async resolve (toolName, pathValues, callCtx) {
-        const session = await openSession(pathValues, callCtx)
+        const { session, lostEdits } = await openSession(pathValues, callCtx)
         const found: FormTool | undefined = session.getTools().find((t: FormTool) => t.name === toolName)
         if (!found) throw new Error(`the session has no tool named "${toolName}"`)
-        const tool = guide === undefined && toolName === `${FORM_PREFIX}describeState` ? withFetchedGuide(found, session) : found
+        const guided = guide === undefined && toolName === `${FORM_PREFIX}describeState` ? withFetchedGuide(found, session) : found
+        // an agent that comes back to a form whose session was dropped must not go on as if
+        // its unsaved edits were still there
+        const tool = lostEdits ? withLeadingText(guided, lostEdits) : guided
         // A session that creates records empties its form after a save: nothing to check.
         if (!ops.read) return tool
         return {
@@ -192,6 +193,17 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
   const tools = descriptors.map(descriptor => bridgeTool(descriptor, forms, ctx.locale))
   const previews = descriptors.filter(d => !isReadOnlyFormTool(d.name)).map(d => formPreviewSource(d.name, forms))
   return { tools, previews, skill: groupSkill(genericSkill, entries, forms, ctx.locale), forms: forms.map(f => ({ name: f.name, title: f.title })) }
+}
+
+/** A tool whose answer starts with a text, the first time it is called. */
+function withLeadingText (tool: FormTool, text: string): FormTool {
+  return {
+    ...tool,
+    async execute (args) {
+      const result = await tool.execute(args)
+      return { ...result, content: [{ type: 'text', text: `${text}\n` }, ...(result.content ?? [])] }
+    }
+  }
 }
 
 /**

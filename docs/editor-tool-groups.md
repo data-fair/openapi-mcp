@@ -97,10 +97,15 @@ carries an `x-agent-guide`. Its tools are the eight, so it goes with them.
 A session is keyed by the caller's `identity`, the form (its operation) and all its path parameter
 values: one session per caller, form and document, resumed by any call with the same `form` and
 parameters until `reloadForm`. A save sends the whole document (PUT or POST); a failed one comes back as an
-`isError` result with the API's message. The sessions of a document loaded with `documentUrl` live
-in the process, not in one build of its tools: a server that rebuilds the tools when the document
-changes keeps the edits an agent has not saved yet (a session keeps the operations of the build
-that opened it). An idle session is dropped after 30 minutes.
+`isError` result with the API's message.
+
+Each load has its own sessions by default. A server that rebuilds the tools of one document when it
+changes passes the same `formSessions: createFormSessions()` to every build: the edits an agent has
+not saved yet survive the rebuild (a session keeps the operations, and the fetch, of the build that
+opened it, so never share one between loads with different credentials). A session idle for 30
+minutes (`ttlMs`) is dropped and closed, swept on a call at most once a minute, with no timer. The
+first call on a form whose dropped session had unsaved edits starts with a line saying they were
+lost and to redo them.
 
 A schema fetched by `schemaOperation` is only known once a session opens, too late for the group's
 skill: its `x-agent-guide` leads the first `form_describeState` answer of each session.

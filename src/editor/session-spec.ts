@@ -4,6 +4,7 @@ import { FORM_PREFIX } from './bridge.ts'
 import { editorRequest, type EditorOperations } from './operations.ts'
 import { sameShape } from './server-copy.ts'
 import type { AgentEditor, JsonSchema } from '../types.ts'
+import type { FormSessions } from './form-sessions.ts'
 
 export interface EditorContext {
   doc: JsonSchema
@@ -12,8 +13,8 @@ export interface EditorContext {
   locale: string
   /** adapts a form schema before json-layout compiles it; given a copy */
   prepareSchema: (schema: JsonSchema) => JsonSchema | Promise<JsonSchema>
-  /** where the document was read from: its form sessions outlive a rebuild of its tools */
-  documentUrl?: string
+  /** the caller's form sessions, shared by the builds of one document; the build's own by default */
+  sessions?: FormSessions
 }
 
 interface SchemaRegistry {
