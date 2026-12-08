@@ -164,6 +164,27 @@ describe('preview_change over form sessions', () => {
     assert.equal('defaultsStored' in plain.structuredContent.summary, false)
   })
 
+  it('a reload refilling computed defaults and consts is no change, and equals a live copy filled the same way', async () => {
+    const filled = structuredClone(doc) as any
+    filled.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = {
+      ...ITEM_SCHEMA,
+      properties: {
+        ...ITEM_SCHEMA.properties,
+        slug: { type: 'string', layout: { getDefaultData: 'rootData.title + "-slug"' } },
+        kind: { type: 'string', const: 'item' }
+      }
+    }
+    const toolSet = await fixture(filled, { draft: { ...LIVE } }).open()
+    const unedited: any = await call(toolSet, 'preview_change', { tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal(unedited.isError, undefined, unedited.text)
+    assert.equal(unedited.structuredContent.summary.noChange, true)
+    assert.equal(unedited.structuredContent.summary.equalsLive, true)
+    await call(toolSet, 'form_setFieldValue', { form: 'item', id: 'i1', path: '/text', value: 'edited' })
+    const edited: any = await call(toolSet, 'preview_change', { tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } })
+    assert.deepEqual(edited.structuredContent.changes.map((c: any) => c.path), ['/text'])
+    assert.equal(edited.structuredContent.summary.equalsLive, true)
+  })
+
   it('a reload changing only the defaults a form adds is no change, and one dropping an edit shows only it', async () => {
     const withDefaults = structuredClone(doc) as any
     withDefaults.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = {

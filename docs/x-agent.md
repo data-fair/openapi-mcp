@@ -300,6 +300,8 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
   `unsavedIncluded` when a form's save carries earlier unsaved edits, `defaultsStored`
   (`{ count, paths }`, at most 10 JSON pointers) when a persisting form call stores schema defaults
   the stored document lacks, which `changes` does not show (see the form's hidden load changes);
+  its paths are read at the indexes of the document after the call, so a call that moves list
+  items lists a default at the item's new index;
 - `changes`: per JSON pointer, with the field's schema title, in one of three kinds: `text` (a line
   diff, for a string with a newline or longer than 200 characters), `items` (an array: added and
   removed items, matched by equality) and `value` (old and new, no `before` for an addition, no

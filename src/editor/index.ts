@@ -33,6 +33,16 @@ function normalized (session: any, value: unknown): unknown {
   }
 }
 
+/** A document as a load leaves it in the session's form, every fill included; else as `normalized`. */
+function asLoaded (session: any, value: unknown): unknown {
+  if (typeof session.asLoaded !== 'function') return normalized(session, value)
+  try {
+    return session.asLoaded(value)
+  } catch {
+    return normalized(session, value)
+  }
+}
+
 const STUB_SPEC = {
   load: () => ({}),
   schema: () => ({ type: 'object', properties: {} }),
@@ -137,8 +147,9 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             // session, may store, so only a call that cannot store in any state says false.
             persists,
             // the defaults the form adds and the empty lists it drops are not a difference with
-            // live; anything else the form would strip from it is
-            ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(normalized(session, live.value), schema)) } : {}),
+            // live; anything else the form would strip from it is. A reload's after is the form
+            // the reload builds, every fill included: live is filled the same way
+            ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(toolName === `${FORM_PREFIX}reloadForm` ? asLoaded(session, live.value) : normalized(session, live.value), schema)) } : {}),
             ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {}),
             // hidden from the change as the form holds them, but written by the save: disclosed
             ...(defaults.length ? { defaultsStored: { count: defaults.length, paths: defaults.slice(0, PREVIEW_MAX_DEFAULT_PATHS) } } : {})
