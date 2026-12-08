@@ -117,7 +117,8 @@ one of the five writes (`form_setFieldValue`, `form_setData`, `form_editArray`, 
 `_meta: { "data-fair/preview": { "tool": "preview_change" } }` in `tools/list`.
 
 The call is checked as the form tool checks it (`form`, path parameters), then run dry on the
-caller's session (`@json-layout/agents` ≥ 0.6, `FormSession.preview`), which is opened if needed.
+caller's session (`@json-layout/agents` ≥ 0.6, `FormSession.preview`), which is opened if needed (a preview changes no document, but it may open the form
+session, in memory on this process, as the real call or a read would).
 A write that does not save is measured against the session's data; a write that saves, and
 `form_saveForm`, against the last server copy, `summary.unsavedIncluded` saying (for both) that the
 session held unsaved edits the save carries along; `form_reloadForm` against a fresh read of the document.
