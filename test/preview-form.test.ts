@@ -48,9 +48,9 @@ const doc = {
 
 const LIVE = { title: 'Item one', text: 'live\ntext', updatedAt: 'l1' }
 
-function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void>, live?: Record<string, unknown> } = {}) {
+function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void>, live?: Record<string, unknown>, draft?: Record<string, unknown> } = {}) {
   const calls: { method: string, url: string, cookie: string | null }[] = []
-  let draft: Record<string, unknown> = { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
+  let draft: Record<string, unknown> = options.draft ?? { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
   const fetchFn = (async (input: Request) => {
     calls.push({ method: input.method, url: input.url, cookie: input.headers.get('cookie') })
     const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } })
@@ -140,6 +140,23 @@ describe('preview_change over form sessions', () => {
     assert.equal(save.structuredContent.summary.unsavedIncluded, false)
     const restore: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'i1', data: { text: LIVE.text } } })
     assert.equal(restore.structuredContent.summary.equalsLive, true)
+  })
+
+  it('a reload changing only the defaults a form adds is no change, and one dropping an edit shows only it', async () => {
+    const withDefaults = structuredClone(doc) as any
+    withDefaults.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = {
+      ...ITEM_SCHEMA,
+      properties: { ...ITEM_SCHEMA.properties, fluid: { type: 'boolean', title: 'Full width', default: false }, tags: { type: 'array', items: { type: 'string' } } }
+    }
+    const toolSet = await fixture(withDefaults, { draft: { ...LIVE, tags: [] } }).open()
+    const unedited: any = await call(toolSet, 'preview_change', { tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal(unedited.isError, undefined, unedited.text)
+    assert.equal(unedited.structuredContent.summary.noChange, true)
+    assert.equal(unedited.structuredContent.summary.equalsLive, true)
+    await call(toolSet, 'form_setFieldValue', { form: 'item', id: 'i1', path: '/title', value: 'Edited' })
+    const edited: any = await call(toolSet, 'preview_change', { tool: 'form_reloadForm', arguments: { form: 'item', id: 'i1' } })
+    assert.deepEqual(edited.structuredContent.changes, [{ path: '/title', title: 'Title', kind: 'value', before: 'Edited', after: 'Item one' }])
+    assert.equal(edited.structuredContent.summary.equalsLive, true)
   })
 
   it('a live property the form strips on load is a difference with live', async () => {
