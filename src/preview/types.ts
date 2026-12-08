@@ -1,3 +1,6 @@
+/** the paths `summary.defaultsStored` lists at most */
+export const PREVIEW_MAX_DEFAULT_PATHS = 10
+
 export interface ChangePreview {
   target: { title?: string, label?: string, draft?: boolean }
   summary: {
@@ -10,6 +13,12 @@ export interface ChangePreview {
     equalsLive?: boolean
     /** the call saves, and the session held earlier unsaved edits: they are in the change */
     unsavedIncluded?: boolean
+    /**
+     * form previews that persist: schema defaults the form fills that the stored document lacks,
+     * which the save writes for the first time without them being in `changes`; data paths, the
+     * first PREVIEW_MAX_DEFAULT_PATHS of `count`. Absent when there is none.
+     */
+    defaultsStored?: { count: number, paths: string[] }
   }
   changes: Change[]
   /** the list or one of its entries was capped */

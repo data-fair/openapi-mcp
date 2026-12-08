@@ -147,7 +147,11 @@ objects built only from those), and an empty list it drops under a property of t
 Anything else the load adds, removes or rewrites (a default computed by an expression, a const, a
 property the schema does not allow, a read-only one, an inactive branch's, an empty string, an
 empty object, a null, an empty string replaced by a default) is a change, since the save replaces
-the document with the form's copy. A call the form tool
+the document with the form's copy. The hidden defaults are still written by a save: a persisting
+preview lists them in `summary.defaultsStored` (`{ count, paths }`, the first 10 JSON pointers),
+and its text says "the save also stores N default values the stored document lacks". The preview
+of `form_reloadForm` takes the reloaded copy the same way, so a reload changing only those is no
+change. A call the form tool
 would refuse, or that the session cannot preview, is an `isError` result. `preview_change` is offered to a token for the forms its scopes
 grant, like the form tools.
 

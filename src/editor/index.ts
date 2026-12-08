@@ -6,6 +6,7 @@ import { localize } from '../localize.ts'
 import { sharedReader, type SharedReader } from '../labels.ts'
 import { diffValues, sameValue, withoutReadOnly } from '../preview/diff.ts'
 import type { PreviewSource } from '../preview/tool.ts'
+import { PREVIEW_MAX_DEFAULT_PATHS } from '../preview/types.ts'
 import type { EditorOperations, EditorRead } from './operations.ts'
 import type { CallContext, JsonSchema, Tool } from '../types.ts'
 
@@ -122,6 +123,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         const schema: JsonSchema | undefined = session.layout?.compiledLayout?.schema
         const diff = diffValues(previewed.before, previewed.after, schema)
         const [label, live] = await reads
+        const persists = previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto'
+        const defaults: string[] = persists && Array.isArray(previewed.defaultsStored) ? previewed.defaultsStored : []
         return {
           target: { title, ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}) },
           summary: {
@@ -132,11 +135,13 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             // The session decides again at call time (a save in flight settles, another
             // conversation of the caller makes the form valid): asking to save, or an auto-save
             // session, may store, so only a call that cannot store in any state says false.
-            persists: previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto',
+            persists,
             // the defaults the form adds and the empty lists it drops are not a difference with
             // live; anything else the form would strip from it is
             ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(normalized(session, live.value), schema)) } : {}),
-            ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {})
+            ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {}),
+            // hidden from the change as the form holds them, but written by the save: disclosed
+            ...(defaults.length ? { defaultsStored: { count: defaults.length, paths: defaults.slice(0, PREVIEW_MAX_DEFAULT_PATHS) } } : {})
           },
           changes: diff.changes,
           cut: diff.cut,

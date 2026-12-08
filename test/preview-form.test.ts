@@ -142,6 +142,28 @@ describe('preview_change over form sessions', () => {
     assert.equal(restore.structuredContent.summary.equalsLive, true)
   })
 
+  it('a persisting preview lists the defaults the save stores for the first time', async () => {
+    const withDefaults = structuredClone(doc) as any
+    const props: Record<string, unknown> = { ...ITEM_SCHEMA.properties }
+    for (let i = 0; i < 12; i++) props[`d${i}`] = { type: 'integer', default: i }
+    withDefaults.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = { ...ITEM_SCHEMA, properties: props }
+    const toolSet = await fixture(withDefaults).open()
+    const save: any = await call(toolSet, 'preview_change', { tool: 'form_saveForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal(save.isError, undefined, save.text)
+    assert.equal(save.structuredContent.summary.noChange, true)
+    assert.deepEqual(save.structuredContent.summary.defaultsStored, { count: 12, paths: Array.from({ length: 10 }, (_, i) => `/d${i}`) })
+    assert.match(save.text, /the save also stores 12 default values the stored document lacks \(\/d0, .*\/d9, …\)/)
+    const asked: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/d0', value: 5, save: true } })
+    assert.equal(asked.structuredContent.summary.defaultsStored.count, 11)
+    // a draft write stores nothing: no list
+    const draft: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: 'B' } })
+    assert.equal(draft.structuredContent.summary.persists, false)
+    assert.equal('defaultsStored' in draft.structuredContent.summary, false)
+    // a server copy holding every key: no list
+    const plain: any = await call(await fixture().open(), 'preview_change', { tool: 'form_saveForm', arguments: { form: 'item', id: 'i1' } })
+    assert.equal('defaultsStored' in plain.structuredContent.summary, false)
+  })
+
   it('a reload changing only the defaults a form adds is no change, and one dropping an edit shows only it', async () => {
     const withDefaults = structuredClone(doc) as any
     withDefaults.paths['/items/{id}/draft'].put.requestBody.content['application/json'].schema = {
