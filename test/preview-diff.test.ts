@@ -136,6 +136,19 @@ test('a block with two keys changed at once stays an items change', () => {
   assert.equal(r.changes[0].kind, 'items')
 })
 
+test('a list item gaining or losing one field reads as that field\'s change', () => {
+  const before = { elements: [{ type: 'title', content: 'Hello' }, { type: 'text', content: 'a' }] }
+  const after = { elements: [{ type: 'title', content: 'Hello', titleSize: 'h3' }, { type: 'text', content: 'a' }] }
+  const added = diffValues(before, after, pageSchema)
+  assert.deepEqual(added.changes.map(c => ({ ...c, title: undefined })), [{ path: '/elements/0/titleSize', title: undefined, kind: 'value', after: 'h3' }])
+  const removed = diffValues(after, before, pageSchema)
+  assert.deepEqual(removed.changes.map(c => ({ ...c, title: undefined })), [{ path: '/elements/0/titleSize', title: undefined, kind: 'value', before: 'h3' }])
+  // a field gained along with another changed is not one field's change
+  const two = diffValues(before, { elements: [{ type: 'title', content: 'Bye', titleSize: 'h3' }, { type: 'text', content: 'a' }] }, pageSchema)
+  assert.equal(two.changes.length, 1)
+  assert.equal(two.changes[0].kind, 'items')
+})
+
 test('an edit of one scalar item is a value change at its index', () => {
   const r = diffValues({ l: [1, 2, 3] }, { l: [1, 5, 3] })
   assert.deepEqual(r.changes, [{ path: '/l/1', kind: 'value', before: 2, after: 5 }])

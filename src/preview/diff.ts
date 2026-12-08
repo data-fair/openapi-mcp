@@ -249,16 +249,20 @@ export const withoutReadOnly = (v: unknown, schema: JsonSchema | undefined): unk
 export const sameValue = (a: unknown, b: unknown): boolean => stable(a) === stable(b)
 
 /**
- * two items of a same-place run are one edited item only when both are scalars,
- * or both objects with the same keys, of the same type, differing in at most one key
+ * two items of a same-place run are one edited item only when both are scalars, or both objects
+ * of the same type differing in at most one key: with the same keys and one value changed, or
+ * one key on one side only and every other key equal (a field set or unset)
  */
 const samePlace = (x: unknown, y: unknown) => {
   if (!isObject(x) || !isObject(y)) return typeof x !== 'object' && typeof y !== 'object'
   if (typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type) return false
-  const kx = Object.keys(x).sort()
-  const ky = Object.keys(y).sort()
-  if (kx.length !== ky.length || kx.some((k, i) => k !== ky[i])) return false
-  return kx.filter(k => stable(x[k]) !== stable(y[k])).length <= 1
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)])
+  let differing = 0
+  for (const k of keys) {
+    if (!(k in x) || !(k in y) || stable(x[k]) !== stable(y[k])) differing++
+    if (differing > 1) return false
+  }
+  return true
 }
 
 const escape = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~1')
