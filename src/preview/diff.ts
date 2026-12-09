@@ -1,12 +1,13 @@
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
+import { diffArrays } from 'diff'
 import type { JsonSchema } from '../types.ts'
 import type { Change, ChangePreview } from './types.ts'
 
 export const CHANGE_MAX_CHARS = 1500
 export const PREVIEW_MAX_CHARS = 6000
 export const TEXT_MIN_CHARS = 200
-/** beyond this many cells of the edit-script table, the middle is all removed then all added */
-const LCS_MAX_CELLS = 1_000_000
+/** beyond this many added and removed lines or items, the middle is all removed then all added */
+const EDIT_MAX_LENGTH = 2000
 
 export interface DiffResult {
   changes: Change[]
@@ -27,36 +28,29 @@ const isText = (a: unknown, b: unknown): a is string =>
   (a.includes('\n') || b.includes('\n') || a.length > TEXT_MIN_CHARS || b.length > TEXT_MIN_CHARS)
 
 /**
- * Longest common subsequence of two sequences of comparable keys. Returns the
- * kept pairs of indexes. The common prefix and suffix are trimmed first and the
- * table is bounded: beyond the bound the middle has no common part.
+ * The pairs of indexes two sequences of comparable keys keep in common, by jsdiff's Myers diff,
+ * whose cost grows with the size of the change. Past EDIT_MAX_LENGTH edits it gives up: only the
+ * common head and tail are kept, the middle is all removed then all added.
  */
 function commonPairs (a: string[], b: string[]): [number, number][] {
-  let start = 0
-  while (start < a.length && start < b.length && a[start] === b[start]) start++
-  let endA = a.length
-  let endB = b.length
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB-- }
   const pairs: [number, number][] = []
-  for (let i = 0; i < start; i++) pairs.push([i, i])
-  const n = endA - start
-  const m = endB - start
-  if (n > 0 && m > 0 && (n + 1) * (m + 1) <= LCS_MAX_CELLS) {
-    const w = m + 1
-    const t = new Uint32Array((n + 1) * w)
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        t[i * w + j] = a[start + i] === b[start + j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1])
-      }
-    }
+  const parts = diffArrays(a, b, { maxEditLength: EDIT_MAX_LENGTH })
+  if (parts) {
     let i = 0
     let j = 0
-    while (i < n && j < m) {
-      if (a[start + i] === b[start + j]) { pairs.push([start + i, start + j]); i++; j++ } else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++
-      else j++
+    for (const part of parts) {
+      const n = part.count ?? part.value.length
+      if (part.added) j += n
+      else if (part.removed) i += n
+      else for (let k = 0; k < n; k++) pairs.push([i++, j++])
     }
+    return pairs
   }
-  for (let k = 0; k < a.length - endA; k++) pairs.push([endA + k, endB + k])
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) { pairs.push([start, start]); start++ }
+  let tail = 0
+  while (tail < a.length - start && tail < b.length - start && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
+  for (let k = tail; k > 0; k--) pairs.push([a.length - k, b.length - k])
   return pairs
 }
 

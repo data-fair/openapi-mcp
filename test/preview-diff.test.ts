@@ -65,6 +65,26 @@ test('a 200 kB text change is capped and counted', () => {
   assert.equal(r.lines.added, 20000)
 })
 
+test('two edits far apart in a long text stay two edits', () => {
+  const lines = Array.from({ length: 3000 }, (_, i) => `line ${i}`)
+  const edited = [...lines]
+  edited[10] = 'first edit'
+  edited[2990] = 'last edit'
+  const r = diffValues({ c: lines.join('\n') }, { c: edited.join('\n') })
+  assert.deepEqual(r.lines, { added: 2, removed: 2, unchanged: 2998 })
+  assert.deepEqual((r.changes[0] as any).lines, [
+    { op: '-', text: 'line 10' }, { op: '+', text: 'first edit' },
+    { op: '-', text: 'line 2990' }, { op: '+', text: 'last edit' }
+  ])
+})
+
+test('a long list with items inserted far apart counts every other item unchanged', () => {
+  const items = Array.from({ length: 3000 }, (_, i) => ({ k: i }))
+  const after = [{ k: -1 }, ...items, { k: 3000 }]
+  const r = diffValues({ l: items }, { l: after })
+  assert.deepEqual(r.changes, [{ path: '/l', kind: 'items', added: [{ k: -1 }, { k: 3000 }], removed: [], unchanged: 3000 }])
+})
+
 test('the list is dropped past the preview cap, counts still cover all', () => {
   const before: Record<string, string> = {}
   const after: Record<string, string> = {}
