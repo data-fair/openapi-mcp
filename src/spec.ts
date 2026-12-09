@@ -1,4 +1,4 @@
-import { validateVocabulary, type OperationFinding } from './vocabulary/validate.ts'
+import { stripUnknownKeys, validateVocabulary, type OperationFinding } from './vocabulary/validate.ts'
 import { responseFields, schemaAt } from './input.ts'
 import { resolveEditorOperations } from './editor/operations.ts'
 import { resolveLabels } from './labels.ts'
@@ -147,6 +147,16 @@ export async function loadSpec (input: string | JsonSchema, fetchFn: typeof fetc
   }
   if (typeof doc?.openapi !== 'string' || !doc.openapi.startsWith('3.')) throw new Error('only OpenAPI 3.x documents are supported')
   const lenient = options.lint === 'warn' || options.lint === 'off'
+  if (lenient) {
+    // A key this version does not know is ignored, not a reason to refuse its operation: an
+    // annotation written for a newer version keeps what this one understands. On a copy, the
+    // caller's document stays as it is.
+    doc = structuredClone(doc)
+    const removed = stripUnknownKeys(doc)
+    if (removed.length && options.lint === 'warn') {
+      console.warn(`openapi-mcp: ${removed.length} x-agent key(s) this version does not know, ignored:\n${removed.map(p => `  ${p}`).join('\n')}`)
+    }
+  }
   const leftOut = new Map<string, { path: string, method: string, reasons: string[] }>()
   const onOperation = lenient
     ? ({ path, method, message }: OperationFinding) => {

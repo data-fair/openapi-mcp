@@ -363,9 +363,20 @@ schemas, the tool it would build) depends on `lint`:
 - `'off'` leaves it out silently.
 
 A skill stops listing the tools left out. Findings elsewhere (root, tags, path-level parameters,
-shared schemas, two tools with one name) fail the document at every level. Leaving out rather than
-ignoring is deliberate: an ignored key could change what a tool does. Authoring and CI run with
+shared schemas, two tools with one name) fail the document at every level. Authoring and CI run with
 `lint: 'error'`.
+
+A key this version does not know is not a finding under `'warn'` and `'off'`: it is ignored, at any
+depth of any `x-agent` (root, tags, operations, parameters, schema properties), and `'warn'` lists
+the ignored keys once. A server can then read a document annotated for a newer version, and keep
+what it understands, without the document's producer filtering for it. The known keys are checked
+as before, and a bad value still leaves its operation out. The caller's document is not changed.
+
+This makes a rule for the vocabulary itself: a new key must be safe to ignore. It may add
+information (a preview, a label, a description) but never narrow who may call a tool or what the
+tool sends. An ignored narrowing would widen the tool on an older server. Such a restriction goes
+in a key every version knows (`security`, `params`, `fixed`, `bodyFields`), or ships to the servers
+before any document uses it.
 
 `lint` also checks the descriptions an annotation authored against their schema, since an agent
 follows the description and the schema refuses what disagrees: a quoted scalar example for an array

@@ -88,6 +88,88 @@ function checkOperation (value: unknown, path: string, method: string) {
   })
 }
 
+const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * Deletes from `value` the keys its vocabulary schema does not declare, at any depth, and pushes
+ * their paths to `removed`. Under a oneOf, an object follows the branch that describes objects.
+ */
+function stripValue (value: unknown, schema: JsonSchema | undefined, path: string, removed: string[]) {
+  if (!schema || typeof schema !== 'object') return
+  if (Array.isArray(schema.oneOf)) {
+    if (isObject(value)) stripValue(value, schema.oneOf.find((b: JsonSchema) => b.type === 'object' || b.properties), path, removed)
+    return
+  }
+  if (Array.isArray(value)) {
+    if (schema.items) value.forEach((item, i) => stripValue(item, schema.items, `${path}/${i}`, removed))
+    return
+  }
+  if (!isObject(value)) return
+  for (const key of Object.keys(value)) {
+    const own = schema.properties?.[key]
+    const sub = own ?? (isObject(schema.additionalProperties) ? schema.additionalProperties : undefined)
+    if (own === undefined && schema.additionalProperties === false) {
+      delete value[key]
+      removed.push(`${path}/${esc(key)}`)
+    } else {
+      stripValue(value[key], sub, `${path}/${esc(key)}`, removed)
+    }
+  }
+}
+
+function stripSchema (schema: JsonSchema | undefined, path: string, removed: string[], seen = new Set<object>()) {
+  if (!schema || typeof schema !== 'object' || seen.has(schema)) return
+  seen.add(schema)
+  if (schema['x-agent'] !== undefined) stripValue(schema['x-agent'], propertySchema, `${path}/x-agent`, removed)
+  for (const key of ['properties', 'patternProperties', '$defs', 'definitions']) {
+    const map = schema[key]
+    if (map && typeof map === 'object') for (const [k, v] of Object.entries(map)) stripSchema(v as JsonSchema, `${path}/${key}/${esc(k)}`, removed, seen)
+  }
+  for (const key of ['items', 'additionalProperties', 'not']) if (schema[key] && typeof schema[key] === 'object') stripSchema(schema[key], `${path}/${key}`, removed, seen)
+  for (const key of ['oneOf', 'anyOf', 'allOf', 'prefixItems']) {
+    if (Array.isArray(schema[key])) schema[key].forEach((s: JsonSchema, i: number) => stripSchema(s, `${path}/${key}/${i}`, removed, seen))
+  }
+}
+
+function stripParams (params: any[] | undefined, path: string, removed: string[]) {
+  if (!Array.isArray(params)) return
+  params.forEach((p, i) => {
+    if (p?.['x-agent'] !== undefined) stripValue(p['x-agent'], paramOverrideSchema, `${path}/${i}/x-agent`, removed)
+    stripSchema(p?.schema, `${path}/${i}/schema`, removed)
+  })
+}
+
+/**
+ * Removes, in place, every x-agent key this version's vocabulary does not declare (at the root, on
+ * tags, operations, parameters and schema properties, at any depth) and returns their paths. For a
+ * lenient reader: an annotation written for a newer version keeps what this version understands.
+ * The values of the known keys are left for `validateVocabulary` to check.
+ */
+export function stripUnknownKeys (doc: JsonSchema): string[] {
+  const removed: string[] = []
+  if (doc['x-agent'] !== undefined) stripValue(doc['x-agent'], rootSchema, '/x-agent', removed)
+  if (Array.isArray(doc.tags)) doc.tags.forEach((t: any, i: number) => { if (t?.['x-agent'] !== undefined) stripValue(t['x-agent'], tagSchema, `/tags/${i}/x-agent`, removed) })
+  for (const [p, item] of Object.entries<any>(doc.paths ?? {})) {
+    const itemPath = `/paths/${esc(p)}`
+    stripParams(item?.parameters, `${itemPath}/parameters`, removed)
+    for (const m of METHODS) {
+      const op = item?.[m]
+      if (!op) continue
+      const opPath = `${itemPath}/${m}`
+      const agent = op['x-agent']
+      if (Array.isArray(agent)) agent.forEach((view, i) => stripValue(view, operationSchema, `${opPath}/${i}`, removed))
+      else if (agent !== undefined) stripValue(agent, operationSchema, opPath, removed)
+      stripParams(op.parameters, `${opPath}/parameters`, removed)
+      for (const [mt, media] of Object.entries<any>(op.requestBody?.content ?? {})) stripSchema(media?.schema, `${opPath}/requestBody/content/${esc(mt)}/schema`, removed)
+      for (const [code, resp] of Object.entries<any>(op.responses ?? {})) {
+        for (const [mt, media] of Object.entries<any>(resp?.content ?? {})) stripSchema(media?.schema, `${opPath}/responses/${code}/content/${esc(mt)}/schema`, removed)
+      }
+    }
+  }
+  for (const [name, schema] of Object.entries<any>(doc.components?.schemas ?? {})) stripSchema(schema, `/components/schemas/${esc(name)}`, removed)
+  return removed
+}
+
 /** A finding attributable to one operation's x-agent: what a lenient caller leaves out, rather than fail the document. */
 export interface OperationFinding { path: string, method: string, message: string }
 
