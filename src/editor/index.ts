@@ -22,10 +22,9 @@ const uncheckedCall = new AsyncLocalStorage<{ unchecked: boolean }>()
 
 /**
  * A document with the defaults the session's form adds on load and without the empty lists it
- * drops, nothing else changed; else as it is (an older package, a value it cannot load).
+ * drops, nothing else changed; else, for a value the form cannot load, as it is.
  */
 function normalized (session: any, value: unknown): unknown {
-  if (typeof session.normalizeAdditive !== 'function') return value
   try {
     return session.normalizeAdditive(value)
   } catch {
@@ -35,7 +34,6 @@ function normalized (session: any, value: unknown): unknown {
 
 /** A document as a load leaves it in the session's form, every fill included; else as `normalized`. */
 function asLoaded (session: any, value: unknown): unknown {
-  if (typeof session.asLoaded !== 'function') return normalized(session, value)
   try {
     return session.asLoaded(value)
   } catch {
