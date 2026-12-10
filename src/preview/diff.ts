@@ -242,14 +242,22 @@ export const withoutReadOnly = (v: unknown, schema: JsonSchema | undefined): unk
 /** deep equality of two JSON values, whatever the order of their keys */
 export const sameValue = (a: unknown, b: unknown): boolean => stable(a) === stable(b)
 
+/** the keys that name a list item, by the common conventions (a page block's uuid, a record's id or _id) */
+const ITEM_IDS = ['uuid', 'id', '_id']
+const isId = (v: unknown) => (typeof v === 'string' && v !== '') || typeof v === 'number'
+
 /**
- * two items of a same-place run are one edited item only when both are scalars, or both objects
- * of the same type differing in at most one key: with the same keys and one value changed, or
- * one key on one side only and every other key equal (a field set or unset)
+ * two items of a same-place run are one edited item when both carry the same identifier (uuid, id,
+ * _id), whatever else changed; without one, only when both are scalars, or both objects of the same
+ * type differing in at most one key: with the same keys and one value changed, or one key on one
+ * side only and every other key equal (a field set or unset)
  */
 const samePlace = (x: unknown, y: unknown) => {
   if (!isObject(x) || !isObject(y)) return typeof x !== 'object' && typeof y !== 'object'
   if (typeof x.type === 'string' && typeof y.type === 'string' && x.type !== y.type) return false
+  // an identifier both carry names the item: the same one is that item edited, another one another item
+  const id = ITEM_IDS.find(k => isId(x[k]) && isId(y[k]))
+  if (id) return x[id] === y[id]
   const keys = new Set([...Object.keys(x), ...Object.keys(y)])
   let differing = 0
   for (const k of keys) {

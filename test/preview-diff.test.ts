@@ -156,6 +156,22 @@ test('a block with two keys changed at once stays an items change', () => {
   assert.equal(r.changes[0].kind, 'items')
 })
 
+// an item's identifier (uuid, id, _id) names it: the same one at the same place is that item edited, its keys' changes
+// listed, however many changed (a title realigned on a model: centered, bold and anchor at once)
+test('items sharing an identifier at the same place are one edited item, whatever changed', () => {
+  const before = { elements: [{ uuid: 'a1', type: 'text', title: 'a', content: 'x' }, { uuid: 'a2', type: 'text', content: 'k' }] }
+  const after = { elements: [{ uuid: 'a1', type: 'text', title: 'b', content: 'y', mb: 6 }, { uuid: 'a2', type: 'text', content: 'k' }] }
+  const r = diffValues(before, after, pageSchema)
+  assert.deepEqual(r.changes.map(c => [c.path, c.kind]), [['/elements/0/title', 'value'], ['/elements/0/content', 'value'], ['/elements/0/mb', 'value']])
+  for (const id of ['id', '_id']) {
+    const named = diffValues({ l: [{ [id]: 1, a: 1, b: 1 }] }, { l: [{ [id]: 1, a: 2, b: 2 }] })
+    assert.deepEqual(named.changes.map(c => c.path), ['/l/0/a', '/l/0/b'], id)
+  }
+  // another identifier at that place is another item
+  const other = diffValues({ elements: [{ uuid: 'a1', type: 'text', content: 'x' }] }, { elements: [{ uuid: 'b9', type: 'text', content: 'x' }] }, pageSchema)
+  assert.equal(other.changes[0].kind, 'items')
+})
+
 test('a list item gaining or losing one field reads as that field\'s change', () => {
   const before = { elements: [{ type: 'title', content: 'Hello' }, { type: 'text', content: 'a' }] }
   const after = { elements: [{ type: 'title', content: 'Hello', titleSize: 'h3' }, { type: 'text', content: 'a' }] }
