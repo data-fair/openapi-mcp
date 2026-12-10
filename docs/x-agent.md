@@ -306,7 +306,9 @@ The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and 
   items lists a default at the item's new index;
 - `changes`: per JSON pointer, with the field's schema title, in one of three kinds: `text` (a line
   diff, for a string with a newline or longer than 200 characters), `items` (an array: added and
-  removed items, matched by equality) and `value` (old and new, no `before` for an addition, no
+  removed items, matched by equality; two items at the same place carrying the same `uuid`, `id` or `_id` are
+  one item edited, its keys' changes listed; items too large to show whole within the cap are each given as a
+  one-line outline instead: their `type`, the head of their texts, every link they hold, nested items included) and `value` (old and new, no `before` for an addition, no
   `after` for a removal). `readOnly` schema fields are left out, so a contract must mark a field `readOnly` only when the API ignores or recomputes a value the client sends: a client-writable field marked `readOnly` would hide its write from the reviewer. Under a `oneOf` / `anyOf`, a field's
   title is the one of the branch its value matches: the branch whose `const` properties it carries
   (a discriminating `type`), else the first it validates against. When none matches, or a branch

@@ -68,6 +68,35 @@ function capList (list: unknown[]): { list: unknown[], cut: boolean } {
   return { list: out, cut: false }
 }
 
+const LINK = /^(https?:\/\/|\/|mailto:)/
+const OUTLINE_TEXT_CHARS = 60
+
+/**
+ * One line for an item: its type, the head of its first texts, and every link it holds, nested items included. What a
+ * reviewer needs of an item too large to show whole: what it is, and where it sends visitors.
+ */
+function outline (v: unknown): string {
+  if (!isObject(v)) return (JSON.stringify(v) ?? '').slice(0, OUTLINE_TEXT_CHARS)
+  const texts: string[] = []
+  const links: string[] = []
+  const visit = (x: unknown) => {
+    if (typeof x === 'string') {
+      if (LINK.test(x)) { if (!links.includes(x)) links.push(x.slice(0, 200)) } else if (texts.length < 2 && x.trim()) texts.push(x.trim().slice(0, OUTLINE_TEXT_CHARS))
+    } else if (Array.isArray(x)) x.forEach(visit)
+    else if (isObject(x)) for (const [k, val] of Object.entries(x)) if (k !== 'type' && k !== 'uuid' && k !== 'id' && k !== '_id') visit(val)
+  }
+  visit(v)
+  const kind = typeof v.type === 'string' ? `${v.type}: ` : ''
+  return `${kind}${texts.join(' | ')}${links.length ? ` → ${links.join(', ')}` : ''}`
+}
+
+/** the items whole when they fit the cap, else an outline of each; cut only when the outlines do not fit either */
+function capItems (list: unknown[]): { list: unknown[], cut: boolean } {
+  const whole = capList(list)
+  if (!whole.cut) return whole
+  return capList(list.map(outline))
+}
+
 function capValue (v: unknown): { value: unknown, cut: boolean } {
   const s = JSON.stringify(v)
   if (s === undefined || s.length <= CHANGE_MAX_CHARS) return { value: v, cut: false }
@@ -333,8 +362,8 @@ export function diffValues (before: unknown, after: unknown, schema?: JsonSchema
         ia = pa + 1
         ib = pb + 1
       }
-      const added = capList(cb.filter((_, i) => !keptB.has(i)))
-      const removed = capList(ca.filter((_, i) => !keptA.has(i)))
+      const added = capItems(cb.filter((_, i) => !keptB.has(i)))
+      const removed = capItems(ca.filter((_, i) => !keptA.has(i)))
       if (added.list.length || removed.list.length) {
         fields.changed++
         emit({

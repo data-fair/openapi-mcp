@@ -85,6 +85,32 @@ test('a long list with items inserted far apart counts every other item unchange
   assert.deepEqual(r.changes, [{ path: '/l', kind: 'items', added: [{ k: -1 }, { k: 3000 }], removed: [], unchanged: 3000 }])
 })
 
+// a whole page written at once: too many blocks to show whole, each one shown as an outline (its type, the head of its
+// texts, every link it holds, nested ones included) rather than the list cut after the first blocks
+test('added items too large to show whole are outlined, every item and every link kept', () => {
+  const block = (i: number) => ({
+    uuid: `b${i}`,
+    type: i % 2 ? 'text' : 'card',
+    content: `Paragraph ${i} `.repeat(30),
+    ...(i % 2 ? {} : { link: { href: `https://example.org/page-${i}` }, children: [{ type: 'button', label: 'Go', href: `/inner-${i}` }] })
+  })
+  const r = diffValues({ elements: [] }, { elements: Array.from({ length: 11 }, (_, i) => block(i)) })
+  const c = r.changes[0] as any
+  assert.equal(c.kind, 'items')
+  assert.equal(c.added.length, 11, 'every block')
+  assert.equal(c.cut, undefined)
+  assert.equal(r.cut, false)
+  assert.ok(c.added.every((a: unknown) => typeof a === 'string'), 'outlines')
+  assert.match(c.added[0], /^card: Paragraph 0 /)
+  assert.match(c.added[0], /https:\/\/example\.org\/page-0/)
+  assert.match(c.added[0], /\/inner-0/)
+  assert.match(c.added[10], /https:\/\/example\.org\/page-10/)
+  assert.match(c.added[1], /^text: Paragraph 1 /)
+  // whole items when they fit
+  const small = diffValues({ l: [] }, { l: [{ type: 'text', content: 'a' }] })
+  assert.deepEqual((small.changes[0] as any).added, [{ type: 'text', content: 'a' }])
+})
+
 test('the list is dropped past the preview cap, counts still cover all', () => {
   const before: Record<string, string> = {}
   const after: Record<string, string> = {}
