@@ -199,8 +199,9 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
 function withLeadingText (tool: FormTool, text: string): FormTool {
   return {
     ...tool,
-    async execute (args) {
-      const result = await tool.execute(args)
+    // options carry the revision a save is checked against: never dropped
+    async execute (args, options) {
+      const result = await tool.execute(args, options)
       return { ...result, content: [{ type: 'text', text: `${text}\n` }, ...(result.content ?? [])] }
     }
   }
