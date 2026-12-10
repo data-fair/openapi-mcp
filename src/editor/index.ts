@@ -98,7 +98,10 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
     const openSession = (pathValues: Record<string, unknown>, callCtx: CallContext | undefined): Promise<any> => {
       const key = `${callCtx?.identity ?? ''}:${op.toolName}:${pathParams.map(p => String(pathValues[p.name])).join(':')}`
       return store.getOrCreate(key, async () => {
-        const created: any = createFormSession(buildSessionSpec(ops, pathValues, ctx, registry, () => { const call = uncheckedCall.getStore(); if (call) call.unchecked = true }) as any)
+        const spec: any = buildSessionSpec(ops, pathValues, ctx, registry, () => { const call = uncheckedCall.getStore(); if (call) call.unchecked = true })
+        // the records of one schema compile it once (registry.shared)
+        spec.schema = await registry.shared(spec.schema)
+        const created: any = createFormSession(spec)
         await created.open()
         return created
       })

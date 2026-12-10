@@ -94,6 +94,27 @@ describe('buildSessionSpec', () => {
     assert.notEqual(a.schema, b.schema)
   })
 
+  it('shares one schema function, and one compiled layout, between records whose schema is the same', async () => {
+    const { ctx, ops, registry } = harness()
+    const a: any = buildSessionSpec(ops, { id: 'cities', lineId: 'abc' }, ctx, registry)
+    const b: any = buildSessionSpec(ops, { id: 'autre', lineId: 'abc' }, ctx, registry)
+    assert.notEqual(a.schema, b.schema, 'the requests differ')
+    const sharedA = await registry.shared(a.schema)
+    const sharedB = await registry.shared(b.schema)
+    assert.equal(sharedA, sharedB, 'the same content must compile once, whatever the record')
+    assert.deepEqual(await sharedA(), await a.schema())
+    const { resolveCompiledLayout } = await import('@json-layout/agents')
+    assert.equal(await resolveCompiledLayout({ schema: sharedA }), await resolveCompiledLayout({ schema: sharedB }))
+  })
+
+  it('keeps apart the schema functions of different schemas', async () => {
+    const one = harness()
+    const two = harness({ schema: { type: 'object', properties: { autre: { type: 'string' } } } })
+    const a: any = buildSessionSpec(one.ops, { id: 'cities', lineId: 'abc' }, one.ctx, one.registry)
+    const b: any = buildSessionSpec(two.ops, { id: 'autre', lineId: 'abc' }, two.ctx, one.registry)
+    assert.notEqual(await one.registry.shared(a.schema), await one.registry.shared(b.schema))
+  })
+
   it('reports a version that changes when the schema changes', async () => {
     const one = harness()
     const two = harness({ schema: { type: 'object', properties: { autre: { type: 'string' } } } })

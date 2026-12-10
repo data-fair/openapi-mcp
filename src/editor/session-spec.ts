@@ -14,8 +14,12 @@ export interface EditorContext {
   prepareSchema: (schema: JsonSchema) => JsonSchema | Promise<JsonSchema>
 }
 
+type SchemaFunction = () => Promise<unknown>
+
 interface SchemaRegistry {
-  get (ops: EditorOperations, pathParams: Record<string, unknown>, ctx: EditorContext): () => Promise<unknown>
+  get (ops: EditorOperations, pathParams: Record<string, unknown>, ctx: EditorContext): SchemaFunction
+  /** the schema `get`'s function fetches, as the one function of its content: what a session compiles */
+  shared (fetchSchema: SchemaFunction): Promise<SchemaFunction>
 }
 
 const editorOf = (ops: EditorOperations): AgentEditor => ops.write.agent.editor === true ? {} : (ops.write.agent.editor ?? {})
@@ -37,7 +41,21 @@ async function json (ctx: EditorContext, request: Request): Promise<{ text: stri
  */
 export function createSchemaRegistry (): SchemaRegistry {
   const closures = new Map<string, () => Promise<unknown>>()
+  // One function per schema content (its version: the body's hash, or the operation of a declared schema). Many
+  // records share one schema behind distinct requests (every page of a type behind its own page's schema route):
+  // keyed by request, each would compile it again (seconds for a large form), in the one process every caller shares.
+  // A session reopened by a reload keeps the schema it opened with; a new session fetches again.
+  const byContent = new Map<string, SchemaFunction>()
   return {
+    async shared (fetchSchema) {
+      const fetched = await fetchSchema() as { schema: unknown, version: string }
+      let fn = byContent.get(fetched.version)
+      if (!fn) {
+        fn = async () => fetched
+        byContent.set(fetched.version, fn)
+      }
+      return fn
+    },
     get (ops, pathParams, ctx) {
       const editor = editorOf(ops)
       if (!ops.schema) {
