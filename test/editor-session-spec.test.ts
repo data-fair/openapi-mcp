@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveOperationById } from '../src/spec.ts'
 import { resolveEditorOperations } from '../src/editor/operations.ts'
-import { buildSessionSpec, createSchemaRegistry } from '../src/editor/session-spec.ts'
+import { buildSessionSpec, createSchemaRegistry, declaredCompileOptions } from '../src/editor/session-spec.ts'
 
 const doc = {
   openapi: '3.1.0',
@@ -105,6 +105,26 @@ describe('buildSessionSpec', () => {
     assert.deepEqual(await sharedA(), await a.schema())
     const { resolveCompiledLayout } = await import('@json-layout/agents')
     assert.equal(await resolveCompiledLayout({ schema: sharedA }), await resolveCompiledLayout({ schema: sharedB }))
+  })
+
+  it('compiles a form with the ajv options its schema declares for vjsf, and nothing else of them', () => {
+    assert.deepEqual(declaredCompileOptions({ type: 'object', 'x-vjsf': { ajvOptions: { discriminator: true }, xI18n: true, pluginsImports: ['x'] } }), { ajvOptions: { discriminator: true } })
+    assert.equal(declaredCompileOptions({ type: 'object' }), undefined)
+    assert.equal(declaredCompileOptions({ type: 'object', 'x-vjsf': { xI18n: true } }), undefined)
+    assert.equal(declaredCompileOptions({ type: 'object', 'x-vjsf': { ajvOptions: 'no' } }), undefined)
+  })
+
+  it('validates a discriminated union through one branch with the declared options', async () => {
+    const branch = (type: string) => ({ type: 'object', required: ['type'], properties: { type: { const: type }, v: { type: 'string', minLength: 2 } } })
+    const schema = { type: 'object', 'x-vjsf': { ajvOptions: { discriminator: true } }, properties: { el: { type: 'object', discriminator: { propertyName: 'type' }, oneOf: ['a', 'b', 'c'].map(branch) } } }
+    const { resolveCompiledLayout } = await import('@json-layout/agents')
+    const compiled: any = await resolveCompiledLayout({ schema: async () => schema, compileOptions: declaredCompileOptions(schema) })
+    assert.equal(compiled.options.ajv.opts.discriminator, true)
+    const validate = compiled.validates[compiled.mainTree]
+    assert.equal(validate({ el: { type: 'b', v: 'ok' } }), true)
+    assert.equal(validate({ el: { type: 'b', v: 'x' } }), false)
+    // one branch's errors only, not one per branch of the union
+    assert.ok(validate.errors.every((e: any) => !String(e.schemaPath).includes('/oneOf/0') && !String(e.schemaPath).includes('/oneOf/2')), JSON.stringify(validate.errors))
   })
 
   it('keeps apart the schema functions of different schemas', async () => {

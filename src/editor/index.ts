@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { buildSessionSpec, createSchemaRegistry, type EditorContext } from './session-spec.ts'
+import { buildSessionSpec, createSchemaRegistry, declaredCompileOptions, type EditorContext } from './session-spec.ts'
 import { bridgeTool, formPreviewSource, isReadOnlyFormTool, neutralText, FORM_ARG, FORM_PREFIX, type EditorForm, type FormTool } from './bridge.ts'
 import { uncheckedLine } from './server-copy.ts'
 import { localize } from '../localize.ts'
@@ -101,6 +101,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         const spec: any = buildSessionSpec(ops, pathValues, ctx, registry, () => { const call = uncheckedCall.getStore(); if (call) call.unchecked = true })
         // the records of one schema compile it once (registry.shared)
         spec.schema = await registry.shared(spec.schema)
+        const compileOptions = declaredCompileOptions(((await spec.schema()) as { schema: unknown }).schema)
+        if (compileOptions) spec.compileOptions = compileOptions
         const created: any = createFormSession(spec)
         await created.open()
         return created

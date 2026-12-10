@@ -88,6 +88,18 @@ export function createSchemaRegistry (): SchemaRegistry {
   }
 }
 
+/**
+ * The compile options a form schema declares for itself: the `ajvOptions` of its `x-vjsf`, the options its own editor
+ * (vjsf) compiles it with. They change how it validates, and what it costs: a discriminated union validated without
+ * `discriminator` is checked against every branch (a portal page: 600 ms per validation instead of a few). The rest of
+ * `x-vjsf` concerns the browser.
+ */
+export function declaredCompileOptions (schema: unknown): { ajvOptions: Record<string, unknown> } | undefined {
+  const ajvOptions = (schema as { 'x-vjsf'?: { ajvOptions?: unknown } } | undefined)?.['x-vjsf']?.ajvOptions
+  if (!ajvOptions || typeof ajvOptions !== 'object' || Array.isArray(ajvOptions)) return undefined
+  return { ajvOptions: ajvOptions as Record<string, unknown> }
+}
+
 /** `onUncheckedSave` hears of each successful save whose response is not the stored document. */
 export function buildSessionSpec (ops: EditorOperations, pathParams: Record<string, unknown>, ctx: EditorContext, registry: SchemaRegistry, onUncheckedSave?: () => void): object {
   const read = ops.read
