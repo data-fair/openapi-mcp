@@ -107,6 +107,18 @@ describe('editor tool group', () => {
     assert.doesNotMatch(second.text, /post office/)
   })
 
+  it('reads the document with the readParams of its editor', async () => {
+    // a service that enriches its document on read serves the form's view on a parameter: the
+    // fields the form would strip are no change of the agent's save
+    const withParams = structuredClone(doc) as any
+    withParams.paths['/collections/{id}/lines/{lineId}'].put['x-agent'].editor.readParams = { view: 'form' }
+    const { tools } = await load(withParams, { fetch: fetchFn, baseUrl: 'https://api.test/v1' })
+    calls.length = 0
+    await tools.find(t => t.name === 'form_getData')!.execute({ form: 'item', id: 'cities', lineId: 'viewed' })
+    const read = calls.find(c => c.method === 'GET' && c.url.includes('/lines/viewed'))!
+    assert.equal(new URL(read.url).searchParams.get('view'), 'form')
+  })
+
   it('keeps the unsaved edits of a session across the rebuilds that share its form sessions', async () => {
     // a server that reloads its document when it changes rebuilds the form tools: with a store
     // per build, an agent lost its unsaved edits mid-task

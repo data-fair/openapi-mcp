@@ -35,6 +35,9 @@ x-agent:
 - `schemaParams`: fixed parameter values for that operation.
 - `readOperation`: the operation loading the current document. Absent, the session starts from
   `{}` with no request: a create.
+- `readParams`: fixed parameter values for that operation. An API that enriches the document it
+  serves (derived fields the form's schema does not declare) serves the form's view on one: otherwise
+  the form drops them and every save's [change preview](#change-preview) shows them removed.
 - `label: { operation, field? }`: how the name of the document is read, a string at the JSON pointer
   `field` of a GET's response (absent: the whole response). Shown by a [change preview](#change-preview);
   it adds no input to the form tools. (A plain write names its target with [`labels`](./x-agent.md#checked-labels).)

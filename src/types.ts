@@ -122,6 +122,8 @@ export interface AgentEditor {
   schemaParams?: Record<string, unknown>
   /** operationId that loads the document being edited; absent means a create */
   readOperation?: string
+  /** fixed parameter values for that operation: the view of the document its form edits, when the API enriches it otherwise */
+  readParams?: Record<string, unknown>
   /** how the name of the document being edited is read, a string: shown by a change preview */
   label?: AgentRead
   /** how the live version of the document is read, when the form edits a draft of it */

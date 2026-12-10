@@ -133,6 +133,7 @@ export const operationSchema: JsonSchema = {
             schemaOperation: { type: 'string' },
             schemaParams: { type: 'object' },
             readOperation: { type: 'string' },
+            readParams: { type: 'object' },
             label: read,
             live: read
           }

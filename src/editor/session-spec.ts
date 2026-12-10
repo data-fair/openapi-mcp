@@ -86,7 +86,7 @@ export function buildSessionSpec (ops: EditorOperations, pathParams: Record<stri
       if (!read) return { data: undefined, version: undefined }
       const own: Record<string, unknown> = {}
       for (const p of read.params) if (p.in === 'path') own[p.name] = pathParams[p.name]
-      const { value } = await json(ctx, editorRequest(read, own, {}, undefined, ctx.baseUrl))
+      const { value } = await json(ctx, editorRequest(read, own, editorOf(ops).readParams ?? {}, undefined, ctx.baseUrl))
       return { data: value, version: undefined }
     },
     // `context.base` goes unused: both target operations replace the whole document, so
