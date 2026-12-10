@@ -23,6 +23,8 @@ export interface PlainPreviewOps {
   live?: EditorRead & { body?: string }
   /** the state a call that sends no document leaves, read from the API */
   after?: EditorRead
+  /** the GET answering the schema of the values read, when declared (`schemaOperation` of after or before) */
+  schema?: EditorRead
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -39,7 +41,10 @@ export function resolvePlainPreview (op: ResolvedOperation, doc: JsonSchema): Pl
     if (live) throw new Error(`${op.operationId}: after and live do not go together: a call that sends no document leaves the after read`)
     if (op.method === 'GET') throw new Error(`${op.operationId}: before is for a write, not a GET`)
     const names = op.params.filter(p => p.in === 'path').map(p => p.name)
-    return { before: namedRead(doc, before, op, names, 'before', false)!, after: namedRead(doc, after, op, names, 'after', false)! }
+    const schemaOperation = after.schemaOperation ?? before.schemaOperation
+    const where = after.schemaOperation ? 'after.schemaOperation' : 'before.schemaOperation'
+    const schema = schemaOperation ? namedRead(doc, { operation: schemaOperation }, op, names, where, false) : undefined
+    return { before: namedRead(doc, before, op, names, 'before', false)!, after: namedRead(doc, after, op, names, 'after', false)!, ...(schema ? { schema } : {}) }
   }
   if (op.method !== 'PUT' && op.method !== 'PATCH') throw new Error(`${op.operationId}: before is for a PUT or a PATCH, not a ${op.method}`)
   if (op.requestBody?.kind !== 'json') throw new Error(`${op.operationId}: before needs a JSON request body`)
@@ -117,7 +122,12 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
     throw new Error(`the current state could not be read (${current.error})`)
   }
 
-  if (ops.after) return await previewRead(op, ops, current.value, await readOnce(ops.after.op, own(ops.after), ops.after.field), await reading, options.locale)
+  if (ops.after) {
+    // the declared schema of the values, read like them; a failed read leaves the response schema
+    const declared = ops.schema ? await soft(ops.schema) : undefined
+    const schema = declared && typeof declared.value === 'object' && declared.value !== null ? declared.value as JsonSchema : undefined
+    return await previewRead(op, ops, current.value, await readOnce(ops.after.op, own(ops.after), ops.after.field), await reading, options.locale, schema)
+  }
 
   const schema = op.requestBody!.schema
   const names = propertyNames(schema)
@@ -155,9 +165,9 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
 const responseSchemaAt = (read: EditorRead): JsonSchema | undefined => read.field ? schemaAt(read.op.responseSchema, read.field) : read.op.responseSchema
 
 /** The preview of a call that sends no document: the diff of the before and after reads, in the after read's schema. */
-async function previewRead (op: ResolvedOperation, ops: PlainPreviewOps, before: unknown, read: { value: unknown } | { error: string }, [label]: [unknown, unknown], locale: string): Promise<ChangePreview> {
+async function previewRead (op: ResolvedOperation, ops: PlainPreviewOps, before: unknown, read: { value: unknown } | { error: string }, [label]: [unknown, unknown], locale: string, declared?: JsonSchema): Promise<ChangePreview> {
   if ('error' in read) throw new Error(`the state the call leaves could not be read (${read.error})`)
-  const schema = responseSchemaAt(ops.after!)
+  const schema = declared ?? responseSchemaAt(ops.after!)
   const diff = diffValues(before, read.value, schema)
   const title = localize(op.agent.title, locale)
   return {

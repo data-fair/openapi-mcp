@@ -30,7 +30,8 @@ const read: JsonSchema = {
   required: ['operation'],
   properties: {
     operation: { type: 'string' },
-    field: { type: 'string', pattern: '^(/[^/]+)+$' }
+    field: { type: 'string', pattern: '^(/[^/]+)+$' },
+    schemaOperation: { type: 'string' }
   }
 }
 

@@ -140,6 +140,11 @@ export interface AgentEditor {
 export interface AgentRead {
   operation: string
   field?: string
+  /**
+   * A GET answering the JSON schema of the value read, when the document's response schema only holds a placeholder
+   * (a large form kept out of the tools): a change preview diffs with it, its readOnly fields left out.
+   */
+  schemaOperation?: string
 }
 
 /**

@@ -264,6 +264,7 @@ put:
 | --- | --- |
 | `before.operation` | `operationId` of a GET whose response (at `field`) the request body replaces (PUT) or merges into (PATCH). It may ask only for path parameters the write has, matched by name. |
 | `before.field` | JSON pointer in that response; absent, the whole response. Must be in the declared response schema. |
+| `schemaOperation` | Optional, on `before` or `after`: a GET answering the JSON schema of the values read, when the response schema holds only a placeholder (a large form kept out of the tools). The preview of a call declaring `after` diffs with it, its `readOnly` fields (a rendered `_html`) left out. |
 | `live` | Optional, needs `before`: a GET reading the live version of what the write saves a draft of; same `operation` and `field`. |
 | `live.body` | JSON pointer in the document the write leaves; the part compared with the live read. Absent, all of it. |
 | `after` | For a call that sends no document (a publish, a draft cancel): a GET reading the state the call leaves; same `operation` and `field`. The call turns what `before` reads into what `after` reads, e.g. a publish: `before: { operation: getPage, field: /config }`, `after: { operation: getPage, field: /draftConfig }`. Needs `before`, any write method, not with `live`. |

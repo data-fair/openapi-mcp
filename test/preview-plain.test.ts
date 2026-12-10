@@ -199,6 +199,28 @@ describe('preview_change over plain PUT and PATCH operations', () => {
     assert.deepEqual([...new Set(f.calls)], ['GET /api/pages/p1'], 'one GET for the label, before and after, nothing else sent')
   })
 
+  // a document that keeps a large schema out of its responses (a placeholder object) names where the real one is read:
+  // the diff knows its readOnly fields (a rendered _html), the same as a form's preview
+  it('after: a declared schemaOperation gives the diff its schema, readOnly fields left out', async () => {
+    const page = { ...PAGE, config: { title: 'Page one', content: 'live', _html: '<p>live</p>' }, draftConfig: { title: 'Page one', content: 'live', _html: '<p class="x">live</p>' } }
+    const calls: string[] = []
+    const fetchFn = (async (input: Request) => {
+      const path = new URL(input.url).pathname
+      calls.push(`${input.method} ${path}`)
+      return json(path.endsWith('/schema') ? CONFIG : page)
+    }) as unknown as typeof globalThis.fetch
+    const declared = { ...publish, before: { ...publish.before, schemaOperation: 'getPageSchema' }, after: { ...publish.after, schemaOperation: 'getPageSchema' } }
+    const doc = withPublish(declared)
+    doc.paths['/pages/{id}/schema'] = { parameters: [idParam], get: { operationId: 'getPageSchema', responses: ok({ type: 'object' }) } }
+    doc.paths['/pages/{id}'].get.responses = ok({ type: 'object', properties: { title: { type: 'string' }, config: { type: 'object' }, draftConfig: { type: 'object' } } })
+    const ts = await load(doc, { fetch: fetchFn })
+    const r = await preview(ts, { tool: 'publish_page', arguments: { id: 'p1', pageTitle: 'Page one' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.summary.noChange, true, 'only the rendered _html differs')
+    assert.ok(calls.includes('GET /api/pages/p1/schema'))
+    await assert.rejects(load(withPublish({ ...publish, after: { ...publish.after, schemaOperation: 'nope' } })), /after\.schemaOperation names "nope"/)
+  })
+
   it('after: the same before and after read is no change', async () => {
     const ts = await pages().open(withPublish({ ...publish, after: { operation: 'getPage', field: '/config' } }))
     const r = await preview(ts, { tool: 'publish_page', arguments: { id: 'p1', pageTitle: 'Page one' } })
