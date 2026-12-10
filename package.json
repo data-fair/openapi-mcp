@@ -22,7 +22,7 @@
     "x-agent"
   ],
   "engines": {
-    "node": ">=24"
+    "node": ">=24.22.1"
   },
   "publishConfig": {
     "access": "public"
