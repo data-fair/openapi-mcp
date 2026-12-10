@@ -1,7 +1,8 @@
 /**
- * Change previews of plain PUT and PATCH operations (docs/x-agent.md#change-previews): the
- * operation declares how the current state of what it writes is read (`before`), and the preview is
- * the diff of that state and the state the call would leave. The call's arguments are those of the
+ * Change previews of plain operations (docs/x-agent.md#change-previews): the operation declares how the
+ * current state of what it writes is read (`before`), and the preview is the diff of that state and the
+ * state the call would leave: built from the request body of a PUT or PATCH, or read from the API (`after`)
+ * for a call that sends no document, a publish turning the draft into the live version. The call's arguments are those of the
  * tool, validated as the tool does; the request built from them is the one the tool would send, and
  * is only read, never sent.
  */
@@ -20,16 +21,25 @@ export interface PlainPreviewOps {
   before: EditorRead
   /** the live version, when the write saves a draft of it; `body`: the part of the written document it is compared with */
   live?: EditorRead & { body?: string }
+  /** the state a call that sends no document leaves, read from the API */
+  after?: EditorRead
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** An operation's `before` and `live`, checked at load; undefined when it declares none. */
 export function resolvePlainPreview (op: ResolvedOperation, doc: JsonSchema): PlainPreviewOps | undefined {
-  const { before, live } = op.agent
+  const { before, live, after } = op.agent
   if (!before) {
     if (live) throw new Error(`${op.operationId}: live needs a before: the read of the state the write changes`)
+    if (after) throw new Error(`${op.operationId}: after needs a before: the read of the state the call changes`)
     return undefined
+  }
+  if (after) {
+    if (live) throw new Error(`${op.operationId}: after and live do not go together: a call that sends no document leaves the after read`)
+    if (op.method === 'GET') throw new Error(`${op.operationId}: before is for a write, not a GET`)
+    const names = op.params.filter(p => p.in === 'path').map(p => p.name)
+    return { before: namedRead(doc, before, op, names, 'before', false)!, after: namedRead(doc, after, op, names, 'after', false)! }
   }
   if (op.method !== 'PUT' && op.method !== 'PATCH') throw new Error(`${op.operationId}: before is for a PUT or a PATCH, not a ${op.method}`)
   if (op.requestBody?.kind !== 'json') throw new Error(`${op.operationId}: before needs a JSON request body`)
@@ -77,10 +87,10 @@ export interface PlainPreviewOptions {
  */
 export async function previewPlain (op: ResolvedOperation, bindings: Binding[], params: Record<string, unknown>, ctx: CallContext | undefined, options: PlainPreviewOptions): Promise<ChangePreview> {
   const { ops, labels, fetch: fetchFn, baseUrl } = options
-  // the request the tool would send: only its body is used
-  const text = await buildRequest(op, bindings, params, baseUrl).text()
+  // the request the tool would send: only its body is used, and only when the call writes one
+  const text = ops.after ? '' : await buildRequest(op, bindings, params, baseUrl).text()
   const body: unknown = text ? JSON.parse(text) : undefined
-  if (!isRecord(body)) throw new Error('the call has no JSON object body to write')
+  if (!ops.after && !isRecord(body)) throw new Error('the call has no JSON object body to write')
 
   const pathValues: Record<string, unknown> = {}
   for (const b of bindings) if (b.kind === 'path') pathValues[b.apiName] = params[b.toolName]
@@ -107,11 +117,14 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
     throw new Error(`the current state could not be read (${current.error})`)
   }
 
+  if (ops.after) return await previewRead(op, ops, current.value, await readOnce(ops.after.op, own(ops.after), ops.after.field), await reading, options.locale)
+
   const schema = op.requestBody!.schema
   const names = propertyNames(schema)
   const before = restrict(current.value, names)
   if (!isRecord(before)) throw new Error('the current state is not an object')
-  const after = restrict(op.method === 'PUT' ? body : { ...before, ...body }, names)
+  const sent = body as Record<string, unknown>
+  const after = restrict(op.method === 'PUT' ? sent : { ...before, ...sent }, names)
   const diff = diffValues(before, after, schema)
 
   const [label, live] = await reading
@@ -132,6 +145,31 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
       // a plain write is the request itself: it always stores what it sends
       persists: true,
       ...(live ? { equalsLive: sameValue(withoutReadOnly(part ? valueAt(after, part) : after, partSchema), withoutReadOnly(livePart, partSchema)) } : {})
+    },
+    changes: diff.changes,
+    cut: diff.cut
+  }
+}
+
+/** The schema of a read at its field: what the diff knows of the values (readOnly fields left out). */
+const responseSchemaAt = (read: EditorRead): JsonSchema | undefined => read.field ? schemaAt(read.op.responseSchema, read.field) : read.op.responseSchema
+
+/** The preview of a call that sends no document: the diff of the before and after reads, in the after read's schema. */
+async function previewRead (op: ResolvedOperation, ops: PlainPreviewOps, before: unknown, read: { value: unknown } | { error: string }, [label]: [unknown, unknown], locale: string): Promise<ChangePreview> {
+  if ('error' in read) throw new Error(`the state the call leaves could not be read (${read.error})`)
+  const schema = responseSchemaAt(ops.after!)
+  const diff = diffValues(before, read.value, schema)
+  const title = localize(op.agent.title, locale)
+  return {
+    target: {
+      ...(title ? { title } : {}),
+      ...(label && typeof label === 'object' && 'value' in label && typeof label.value === 'string' ? { label: label.value } : {})
+    },
+    summary: {
+      fields: diff.fields,
+      lines: diff.lines,
+      noChange: diff.changes.length === 0 && !diff.cut,
+      persists: true
     },
     changes: diff.changes,
     cut: diff.cut

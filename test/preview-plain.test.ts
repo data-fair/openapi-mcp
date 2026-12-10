@@ -165,6 +165,52 @@ describe('preview_change over plain PUT and PATCH operations', () => {
     assert.ok(!('equalsLive' in r.structuredContent.summary))
   })
 
+  // A call that sends no document (a publish, a draft cancel): it turns the state `before` reads into the one `after`
+  // reads, both from the API, the second at the time of the preview.
+  const PAGE = { _id: 'p1', title: 'Page one', config: { title: 'Page one', content: 'live' }, draftConfig: { title: 'Page one', content: 'draft' } }
+  const CONFIG = { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' }, _html: { type: 'string', readOnly: true } } }
+  const PAGE_SCHEMA = { type: 'object', properties: { _id: { type: 'string' }, title: { type: 'string' }, config: CONFIG, draftConfig: CONFIG } }
+  const withPublish = (xAgent: Record<string, unknown>) => makeDoc(d => {
+    d.paths['/pages/{id}'] = { parameters: [idParam], get: { operationId: 'getPage', responses: ok(PAGE_SCHEMA) } }
+    d.paths['/pages/{id}/draft'] = { parameters: [idParam], post: { operationId: 'publishPage', responses: ok(PAGE_SCHEMA), 'x-agent': { name: 'publish_page', ...xAgent } } }
+  })
+  const pages = () => {
+    const calls: string[] = []
+    const fetchFn = (async (input: Request) => {
+      calls.push(`${input.method} ${new URL(input.url).pathname}`)
+      return json(PAGE)
+    }) as unknown as typeof globalThis.fetch
+    return { calls, open: (doc: any) => load(doc, { fetch: fetchFn }) }
+  }
+  const publish = { labels: { id: { name: 'pageTitle', operation: 'getPage', field: '/title' } }, before: { operation: 'getPage', field: '/config' }, after: { operation: 'getPage', field: '/draftConfig' } }
+
+  it('after: a call with no document previews the change from the before read to the after read', async () => {
+    const f = pages()
+    const ts = await f.open(withPublish(publish))
+    assert.deepEqual(ts.tools.find(t => t.name === 'publish_page')!.meta, { [PREVIEW_META]: { tool: 'preview_change' } })
+    const r = await preview(ts, { tool: 'publish_page', arguments: { id: 'p1', pageTitle: 'Page one' } })
+    assert.equal(r.isError, undefined, r.text)
+    const p = r.structuredContent
+    assert.equal(p.target.label, 'Page one')
+    assert.equal(p.target.draft, undefined)
+    assert.equal(p.summary.persists, true)
+    assert.equal(p.summary.noChange, false)
+    assert.deepEqual(p.changes.map((c: any) => c.path), ['/content'])
+    assert.deepEqual([...new Set(f.calls)], ['GET /api/pages/p1'], 'one GET for the label, before and after, nothing else sent')
+  })
+
+  it('after: the same before and after read is no change', async () => {
+    const ts = await pages().open(withPublish({ ...publish, after: { operation: 'getPage', field: '/config' } }))
+    const r = await preview(ts, { tool: 'publish_page', arguments: { id: 'p1', pageTitle: 'Page one' } })
+    assert.equal(r.structuredContent.summary.noChange, true)
+  })
+
+  it('after needs a before, and goes without live', async () => {
+    await assert.rejects(load(withPublish({ after: { operation: 'getPage', field: '/draftConfig' } })), /publishPage: after needs a before/)
+    await assert.rejects(load(withPublish({ ...publish, live: { operation: 'getPage', field: '/config' } })), /publishPage: after and live/)
+    await assert.rejects(load(withPublish({ ...publish, after: { operation: 'getPage', field: '/missing' } })), /field "\/missing" is not in the response schema of "getPage"/)
+  })
+
   it('a before on a POST or a DELETE fails the load', async () => {
     const post = makeDoc(d => {
       d.paths['/things'] = { post: { operationId: 'createThing', requestBody: { content: { 'application/json': { schema: BODY } } }, responses: ok(THING), 'x-agent': { before: { operation: 'getThing' } } } }

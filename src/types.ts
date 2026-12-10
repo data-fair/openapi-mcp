@@ -90,6 +90,11 @@ export interface AgentOperation {
    */
   live?: AgentRead & { body?: string }
   /**
+   * For a call that sends no document (a publish, a draft cancel): how the state it leaves is read. The call turns
+   * what `before` reads into what this reads (needs `before`, goes without `live`).
+   */
+  after?: AgentRead
+  /**
    * The tool's security, narrowing the operation's: each alternative must be one the
    * operation (or the document root) declares. For a view whose purpose needs more than
    * the operation's weakest alternative, so a token that cannot use it is not offered it.

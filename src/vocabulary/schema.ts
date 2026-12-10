@@ -140,6 +140,7 @@ export const operationSchema: JsonSchema = {
       ]
     },
     before: read,
+    after: read,
     live: {
       ...read,
       properties: { ...read.properties, body: { type: 'string', pattern: '^(/[^/]+)+$' } }

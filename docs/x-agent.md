@@ -266,8 +266,9 @@ put:
 | `before.field` | JSON pointer in that response; absent, the whole response. Must be in the declared response schema. |
 | `live` | Optional, needs `before`: a GET reading the live version of what the write saves a draft of; same `operation` and `field`. |
 | `live.body` | JSON pointer in the document the write leaves; the part compared with the live read. Absent, all of it. |
+| `after` | For a call that sends no document (a publish, a draft cancel): a GET reading the state the call leaves; same `operation` and `field`. The call turns what `before` reads into what `after` reads, e.g. a publish: `before: { operation: getPage, field: /config }`, `after: { operation: getPage, field: /draftConfig }`. Needs `before`, any write method, not with `live`. |
 
-`before` only goes on a PUT or a PATCH with a JSON body, and everything is checked at load, like
+`before` alone only goes on a PUT or a PATCH with a JSON body (with `after`, on any write), and everything is checked at load, like
 `labels`. Only a PATCH that is a plain top-level merge declares `before`: the preview merges the body's
 top-level keys into the state read, as the API documents. The target's label is the read of the write's
 `labels` entry whose target is a path parameter (the first one), never the label input of the call.
@@ -281,6 +282,7 @@ What "before" and "after" are: the state the call's effect is measured against, 
 | `form_reloadForm` | session data | a fresh read of the document |
 | plain PUT | the `before` read | the request body as the tool builds it |
 | plain PATCH | the `before` read | the `before` read with the body's top-level keys replaced |
+| a call declaring `after` | the `before` read | the `after` read, at the time of the preview |
 
 The arguments are validated and coerced by the code of the write tool, and the body is the one its
 request builder makes (after `bodyFields` and `fixed`): an invalid call is an `isError` result, and
