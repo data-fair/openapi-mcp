@@ -58,8 +58,8 @@
     "eval": "npm run eval:run && npm run eval:judge; npm run eval:report"
   },
   "dependencies": {
-    "@modelcontextprotocol/node": "^2.0.0",
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "debug": "^4.4.1",
@@ -80,13 +80,13 @@
     "@data-fair/agent-tools-data-fair": "^0.6.4",
     "@data-fair/lib-utils": "^1.5.0",
     "@json-layout/agents": "^1.0.0",
-    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@types/debug": "^4.1.12",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^24.0.0",
     "eslint": "^9.32.0",
     "neostandard": "^0.12.0",
     "typescript": "^5.8.3",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   }
 }
