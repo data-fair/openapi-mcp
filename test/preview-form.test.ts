@@ -96,6 +96,19 @@ describe('preview_change over form sessions', () => {
     assert.match(r.text, /\/text/)
   })
 
+  // a form whose save is destructive (a live document edited directly: saving publishes) says so in its previews, so a
+  // client gating the form tools can treat a save of that form as it treats the operation itself
+  it('the preview of a form whose write is destructive says so', async () => {
+    const destructive = structuredClone(doc) as any
+    destructive.paths['/items/{id}/draft'].put['x-agent'].annotations = { destructiveHint: true }
+    const toolSet = await fixture(destructive).open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'x' } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.target.destructive, true)
+    const plain: any = await call(await fixture().open(), 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/text', value: 'x' } })
+    assert.equal(plain.structuredContent.target.destructive, undefined)
+  })
+
   it('a preview opens a session when none is open and changes nothing', async () => {
     const f = fixture()
     const toolSet = await f.open()

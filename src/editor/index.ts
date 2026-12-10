@@ -139,7 +139,7 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         const persists = previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto'
         const defaults: string[] = persists && Array.isArray(previewed.defaultsStored) ? previewed.defaultsStored : []
         return {
-          target: { title, ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}) },
+          target: { title, ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}), ...(op.agent.annotations?.destructiveHint === true ? { destructive: true } : {}) },
           summary: {
             fields: diff.fields,
             lines: diff.lines,

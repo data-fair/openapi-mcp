@@ -292,7 +292,8 @@ the read returns and the body cannot carry (an id, a date) is not a removal.
 The result is `structuredContent` (`ChangePreview`, `src/preview/types.ts`) and a short text:
 
 - `target`: `title` (the operation's title), `label` (the target's name, read from the API),
-  `draft: true` when `live` is declared;
+  `draft: true` when `live` is declared, `destructive: true` for a form whose write operation declares
+  `destructiveHint` (a form over a live document: saving publishes), so a client can gate its save as that operation;
 - `summary`: `fields` (changed, added, removed counts), `lines` (added, removed, unchanged), `noChange`,
   `persists` (the call may store its change: `true` for a plain write and a form call that saves or
   asks to; `false` only for a form call that cannot store in any session state, changing only the
