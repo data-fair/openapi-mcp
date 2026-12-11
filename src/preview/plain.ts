@@ -95,7 +95,9 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
   // the request the tool would send: only its body is used, and only when the call writes one
   const text = ops.after ? '' : await buildRequest(op, bindings, params, baseUrl).text()
   const body: unknown = text ? JSON.parse(text) : undefined
-  if (!ops.after && !isRecord(body)) throw new Error('the call has no JSON object body to write')
+  // a PUT may replace a whole list (permissions); a PATCH merges, so it needs an object
+  const list = op.method === 'PUT' && Array.isArray(body)
+  if (!ops.after && !isRecord(body) && !list) throw new Error('the call has no JSON object body to write')
 
   const pathValues: Record<string, unknown> = {}
   for (const b of bindings) if (b.kind === 'path') pathValues[b.apiName] = params[b.toolName]
@@ -132,9 +134,9 @@ export async function previewPlain (op: ResolvedOperation, bindings: Binding[], 
   const schema = op.requestBody!.schema
   const names = propertyNames(schema)
   const before = restrict(current.value, names)
-  if (!isRecord(before)) throw new Error('the current state is not an object')
+  if (list ? !Array.isArray(before) : !isRecord(before)) throw new Error(`the current state is not ${list ? 'a list' : 'an object'}`)
   const sent = body as Record<string, unknown>
-  const after = restrict(op.method === 'PUT' ? sent : { ...before, ...sent }, names)
+  const after = list ? body : restrict(op.method === 'PUT' ? sent : { ...before as Record<string, unknown>, ...sent }, names)
   const diff = diffValues(before, after, schema)
 
   const [label, live] = await reading

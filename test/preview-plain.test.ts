@@ -55,6 +55,8 @@ function makeDoc (change: (d: any) => void = () => {}): any {
 
 const BEFORE = { _id: 't1', title: 'Thing one', content: 'old', updatedAt: 'u1' }
 const LIVE = { title: 'Thing one', content: 'new' }
+const GRANT = { type: 'object', properties: { who: { type: 'string' }, can: { type: 'array', items: { type: 'string' } } } }
+const GRANTS = [{ who: 'team', can: ['read', 'write'] }]
 
 function fixture (options: { fail?: string[] } = {}) {
   const calls: { method: string, url: string, cookie: string | null }[] = []
@@ -63,6 +65,7 @@ function fixture (options: { fail?: string[] } = {}) {
     const path = new URL(input.url).pathname
     if (options.fail?.includes(path)) return new Response('down', { status: 503 })
     if (path.endsWith('/live')) return json(LIVE)
+    if (path.endsWith('/grants')) return json(GRANTS)
     return json(BEFORE)
   }) as unknown as typeof globalThis.fetch
   return { calls, open: (doc: any = makeDoc()) => load(doc, { fetch: fetchFn }) }
@@ -253,6 +256,26 @@ describe('preview_change over plain PUT and PATCH operations', () => {
       d.paths['/other/{key}'] = { parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], get: { operationId: 'getOther', responses: ok(THING) } }
       d.paths['/things/{id}'].put['x-agent'].before = { operation: 'getOther' }
     })), /needs path parameter "key", which putThing does not supply/)
+  })
+
+  it('PUT of a whole list: the entries sent back unchanged are not added, only the new one counts', async () => {
+    // a list replaced at once (permissions): judged on its body alone, re-sending the entries already there reads as granting them
+    const ts = await fixture().open(makeDoc(d => {
+      d.paths['/things/{id}/grants'] = {
+        parameters: [idParam],
+        get: { operationId: 'getGrants', responses: ok({ type: 'array', items: GRANT }) },
+        put: {
+          operationId: 'putGrants',
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'array', items: GRANT } } } },
+          responses: ok({ type: 'array', items: GRANT }),
+          'x-agent': { name: 'put_grants', before: { operation: 'getGrants' } }
+        }
+      }
+    }))
+    const r = await preview(ts, { tool: 'put_grants', arguments: { id: 't1', body: [...GRANTS, { who: 'anyone', can: ['read'] }] } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.changes.length, 1)
+    assert.match(r.text, /1 item added, 0 removed, 1 unchanged/)
   })
 
   it('invalid arguments make preview_change answer an error', async () => {

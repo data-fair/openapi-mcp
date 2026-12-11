@@ -271,7 +271,9 @@ put:
 
 `before` alone only goes on a PUT or a PATCH with a JSON body (with `after`, on any write), and everything is checked at load, like
 `labels`. Only a PATCH that is a plain top-level merge declares `before`: the preview merges the body's
-top-level keys into the state read, as the API documents. The target's label is the read of the write's
+top-level keys into the state read, as the API documents. A PUT may send a whole list (a permissions
+list): its preview counts the entries added and removed, so the entries sent back unchanged are not
+read as new. The target's label is the read of the write's
 `labels` entry whose target is a path parameter (the first one), never the label input of the call.
 
 What "before" and "after" are: the state the call's effect is measured against, and the state it leaves.
