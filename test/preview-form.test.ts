@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { load } from '../src/load.ts'
+import { createFormSessions, type FormSessions } from '../src/editor/form-sessions.ts'
 import { toolsForScopes } from '../src/scopes.ts'
 import { PREVIEW_META } from '../src/preview/tool.ts'
 import type { ToolSet } from '../src/types.ts'
@@ -48,7 +49,7 @@ const doc = {
 
 const LIVE = { title: 'Item one', text: 'live\ntext', updatedAt: 'l1' }
 
-function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void>, live?: Record<string, unknown>, draft?: Record<string, unknown> } = {}) {
+function fixture (source: Record<string, unknown> = doc, options: { failReads?: boolean, putGate?: Promise<void>, live?: Record<string, unknown>, draft?: Record<string, unknown>, formSessions?: FormSessions } = {}) {
   const calls: { method: string, url: string, cookie: string | null }[] = []
   let draft: Record<string, unknown> = options.draft ?? { title: 'Item one', text: 'a\nc', updatedAt: 'd1' }
   const fetchFn = (async (input: Request) => {
@@ -64,7 +65,7 @@ function fixture (source: Record<string, unknown> = doc, options: { failReads?: 
     if (input.url.endsWith('/meta')) return json({ name: 'Item one' })
     return json(options.live ?? LIVE)
   }) as unknown as typeof globalThis.fetch
-  return { calls, fetchFn, open: () => load(source, { fetch: fetchFn, baseUrl: 'https://api.test/v1' }) }
+  return { calls, fetchFn, open: () => load(source, { fetch: fetchFn, baseUrl: 'https://api.test/v1', formSessions: options.formSessions }) }
 }
 
 const call = (toolSet: ToolSet, name: string, args: Record<string, unknown>) => toolSet.tools.find(t => t.name === name)!.execute(args)
@@ -364,8 +365,8 @@ describe('preview_change over form sessions', () => {
 
 describe('a form call carries the revision its preview was computed on', () => {
   const STALE = 'the form changed since this call was reviewed; call it again'
-  async function mcp () {
-    const f = fixture()
+  async function mcp (formSessions?: FormSessions) {
+    const f = fixture(doc, { formSessions })
     const server = await createMcpServer(await f.open(), { name: 'test', version: '0.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await server.connect(serverTransport)
@@ -399,6 +400,22 @@ describe('a form call carries the revision its preview was computed on', () => {
     const saveForm = await callTool('form_saveForm', { form: 'item', id: 'i1' }, { 'data-fair/preview-revision': revision })
     assert.equal(saveForm.isError, true)
     assert.equal(saveForm.content[0].text, STALE)
+    assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
+  })
+
+  it('the first call after a dropped session still checks its revision', async () => {
+    // the call that tells the agent its edits were lost is the one most likely to carry an old preview's revision
+    let now = 0
+    const formSessions = createFormSessions({ ttlMs: 1000, now: () => now })
+    const { f, callTool, save, revisionOf } = await mcp(formSessions)
+    const revision = await revisionOf()
+    await callTool('form_setFieldValue', { form: 'item', id: 'i1', path: '/title', value: 'B' })
+    now = 120_000
+    formSessions.sweep()
+    const r = await callTool('form_setFieldValue', save, { 'data-fair/preview-revision': revision })
+    assert.equal(r.isError, true)
+    assert.match(JSON.stringify(r.content), /unsaved edits of this form were lost/)
+    assert.match(JSON.stringify(r.content), new RegExp(STALE.replace(/[.;]/g, '.')))
     assert.deepEqual(f.calls.filter(c => c.method === 'PUT'), [])
   })
 

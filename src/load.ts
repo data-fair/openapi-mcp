@@ -6,6 +6,7 @@ import { buildEditorGroup, type EditorEntry } from './editor/index.ts'
 import { resolveEditorOperations } from './editor/operations.ts'
 import { buildPreviewTool, previewMeta, type PreviewSource } from './preview/tool.ts'
 import { previewPlain, resolvePlainPreview, type PlainPreviewOps } from './preview/plain.ts'
+import type { FormSessions } from './editor/form-sessions.ts'
 import { buildInput } from './input.ts'
 import { buildRequest } from './request.ts'
 import { resolveLabels, addLabelInputs, checkLabels, type ResolvedLabel } from './labels.ts'
@@ -33,6 +34,13 @@ export interface LoadOptions {
   documentUrl?: string
   /** how linked skill bodies are read, e.g. through a caller's cache; the default fetches with `fetch` */
   skillBodies?: SkillBodyFetcher
+  /**
+   * The sessions of the form tools (`createFormSessions()`). Each load has its own by default.
+   * A server that rebuilds the tools of one document when it changes passes the same one to
+   * every build, so that an agent's unsaved edits survive the rebuild. Never share one between
+   * loads that carry different credentials: a session keeps the fetch of the load that opened it.
+   */
+  formSessions?: FormSessions
   structuredContent?: boolean
   maxStringLength?: number
   maxErrorLength?: number
@@ -107,7 +115,7 @@ const wrapOutputSchema = (schema: JsonSchema | undefined): JsonSchema | undefine
     ? { type: 'object', properties: { results: schema }, required: ['results'] }
     : schema
 
-type ToolOptions = Required<Omit<LoadOptions, 'documentUrl' | 'skillBodies' | 'files' | 'prepareEditorSchema'>> & { files: FileFetcher | undefined }
+type ToolOptions = Required<Omit<LoadOptions, 'documentUrl' | 'skillBodies' | 'formSessions' | 'files' | 'prepareEditorSchema'>> & { files: FileFetcher | undefined }
 
 /** A fetch failure's message with its cause: undici reports a failed body stream as "fetch failed". */
 const failureText = (err: any) => err?.cause?.message ? `${err.message} (${err.cause.message})` : (err?.message ?? String(err))
@@ -326,7 +334,7 @@ export async function load (spec: string | JsonSchema, options: LoadOptions = {}
   }
   const previews: PreviewSource[] = built.flatMap(t => t.preview ?? [])
   if (entries.length) {
-    const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema })
+    const group = await buildEditorGroup(entries, { doc, baseUrl, fetch: contextualFetch(fetchFn), locale: o.locale, prepareSchema, sessions: options.formSessions })
     const clash = group.tools.find(t => tools.some(other => other.name === t.name))
     if (clash) throw new Error(`${clash.name}: an operation's tool has the name of a form tool`)
     tools.push(...group.tools)

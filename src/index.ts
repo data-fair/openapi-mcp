@@ -1,4 +1,5 @@
 export { load, type LoadOptions } from './load.ts'
+export { createFormSessions, FormSessions, type FormSessionsOptions } from './editor/form-sessions.ts'
 export { toolsForScopes } from './scopes.ts'
 export { toolSetSnapshot, type ToolSetSnapshot } from './snapshot.ts'
 export { snakeCase } from './spec.ts'

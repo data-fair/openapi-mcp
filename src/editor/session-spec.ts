@@ -4,6 +4,7 @@ import { FORM_PREFIX } from './bridge.ts'
 import { editorRequest, type EditorOperations } from './operations.ts'
 import { sameShape } from './server-copy.ts'
 import type { AgentEditor, JsonSchema } from '../types.ts'
+import type { FormSessions } from './form-sessions.ts'
 
 export interface EditorContext {
   doc: JsonSchema
@@ -12,6 +13,8 @@ export interface EditorContext {
   locale: string
   /** adapts a form schema before json-layout compiles it; given a copy */
   prepareSchema: (schema: JsonSchema) => JsonSchema | Promise<JsonSchema>
+  /** the caller's form sessions, shared by the builds of one document; the build's own by default */
+  sessions?: FormSessions
 }
 
 type SchemaFunction = () => Promise<unknown>
@@ -113,7 +116,7 @@ export function buildSessionSpec (ops: EditorOperations, pathParams: Record<stri
       if (!read) return { data: undefined, version: undefined }
       const own: Record<string, unknown> = {}
       for (const p of read.params) if (p.in === 'path') own[p.name] = pathParams[p.name]
-      const { value } = await json(ctx, editorRequest(read, own, {}, undefined, ctx.baseUrl))
+      const { value } = await json(ctx, editorRequest(read, own, editorOf(ops).readParams ?? {}, undefined, ctx.baseUrl))
       return { data: value, version: undefined }
     },
     // `context.base` goes unused: both target operations replace the whole document, so

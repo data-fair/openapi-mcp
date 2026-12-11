@@ -351,7 +351,8 @@ const toolSet = await load(docOrUrl, {
   maxErrorLength: 4000, // HTTP error bodies
   lint: 'error',        // 'error' | 'warn' | 'off'
   files: { urlPrefixes, maxSize, timeout }, // see File inputs
-  prepareEditorSchema   // (schema) => schema: see editor tool groups
+  prepareEditorSchema,  // (schema) => schema: see editor tool groups
+  formSessions          // createFormSessions(): the form sessions, shared by the rebuilds of one document
 })
 ```
 

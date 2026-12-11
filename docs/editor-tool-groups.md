@@ -35,6 +35,9 @@ x-agent:
 - `schemaParams`: fixed parameter values for that operation.
 - `readOperation`: the operation loading the current document. Absent, the session starts from
   `{}` with no request: a create.
+- `readParams`: fixed parameter values for that operation. An API that enriches the document it
+  serves (derived fields the form's schema does not declare) serves the form's view on one: otherwise
+  the form drops them and every save's [change preview](#change-preview) shows them removed.
 - `label: { operation, field? }`: how the name of the document is read, a string at the JSON pointer
   `field` of a GET's response (absent: the whole response). Shown by a [change preview](#change-preview);
   it adds no input to the form tools. (A plain write names its target with [`labels`](./x-agent.md#checked-labels).)
@@ -98,6 +101,17 @@ A session is keyed by the caller's `identity`, the form (its operation) and all 
 values: one session per caller, form and document, resumed by any call with the same `form` and
 parameters until `reloadForm`. A save sends the whole document (PUT or POST); a failed one comes back as an
 `isError` result with the API's message.
+
+Each load has its own sessions by default. A server that rebuilds the tools of one document when it
+changes passes the same `formSessions: createFormSessions()` to every build: the edits an agent has
+not saved yet survive the rebuild (a session keeps the operations, and the fetch, of the build that
+opened it, so never share one between loads with different credentials). A session idle for 30
+minutes (`ttlMs`) is dropped and closed, swept on a call at most once a minute, with no timer. The
+first call on a form whose dropped session had unsaved edits starts with a line saying they were
+lost and to redo them.
+
+A schema fetched by `schemaOperation` is only known once a session opens, too late for the group's
+skill: its `x-agent-guide` leads the first `form_describeState` answer of each session.
 
 After a successful save, a response body that is the saved document goes back to the session as
 the server's copy (`@json-layout/agents` ≥ 0.5): when the server changed fields (derived,
