@@ -159,6 +159,15 @@ describe('buildSessionSpec', () => {
     await assert.rejects(() => spec.save({ nom: 'Brest' }, {}), /403/)
   })
 
+  it('a save answered not modified is a save without change', async () => {
+    const ctx = { doc, baseUrl: 'https://api.test/v1', locale: 'en', prepareSchema: (schema: any) => schema, fetch: (async () => new Response(null, { status: 304 })) as unknown as typeof globalThis.fetch }
+    const ops = resolveEditorOperations(resolveOperationById(doc, 'updateLine')!, doc)
+    let unchecked = 0
+    const spec: any = buildSessionSpec(ops, { id: 'cities', lineId: 'abc' }, ctx, createSchemaRegistry(), () => { unchecked++ })
+    assert.deepEqual(await spec.save({ nom: 'Rennes' }, {}), { data: { nom: 'Rennes' }, version: undefined })
+    assert.equal(unchecked, 0)
+  })
+
   it('carries the localized title', () => {
     const { ctx, ops, registry } = harness()
     const spec: any = buildSessionSpec(ops, { id: 'cities', lineId: 'abc' }, ctx, registry)

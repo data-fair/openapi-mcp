@@ -27,8 +27,10 @@ interface SchemaRegistry {
 
 const editorOf = (ops: EditorOperations): AgentEditor => ops.write.agent.editor === true ? {} : (ops.write.agent.editor ?? {})
 
-async function json (ctx: EditorContext, request: Request): Promise<{ text: string, value: unknown }> {
+async function json (ctx: EditorContext, request: Request, notModified?: boolean): Promise<{ text: string, value: unknown, notModified?: true }> {
   const response = await ctx.fetch(request)
+  // a save of an unchanged document may be answered 304: nothing to parse, nothing failed
+  if (notModified && response.status === 304) return { text: '', value: undefined, notModified: true }
   const text = await response.text()
   if (!response.ok) throw new Error(`${request.method} ${request.url} failed: ${response.status} ${text.slice(0, 200)}`)
   return { text, value: text ? JSON.parse(text) : undefined }
@@ -124,7 +126,9 @@ export function buildSessionSpec (ops: EditorOperations, pathParams: Record<stri
     save: async (data: unknown) => {
       const own: Record<string, unknown> = {}
       for (const p of ops.write.params) if (p.in === 'path') own[p.name] = pathParams[p.name]
-      const { text, value } = await json(ctx, editorRequest(ops.write, own, {}, data, ctx.baseUrl))
+      const { text, value, notModified } = await json(ctx, editorRequest(ops.write, own, {}, data, ctx.baseUrl), true)
+      // saved unchanged: the document sent is the server's copy, and the form needs no reload
+      if (notModified) return { data, version: undefined }
       // The stored document goes back to the session, which loads it into the form and
       // names the fields the server changed (derived, normalized, stamped). A body that is
       // something else (none, an acknowledgment, an envelope) must not replace the form.
