@@ -143,11 +143,13 @@ for every write of an auto-save session; `false` only for a write without `save`
 `form_reloadForm`, which cannot store whatever the session's state.
 
 A create form (an editor operation without `readOperation`; its session empties after each save)
-has `target.creates: true`, and the text starts the target with `creates a new record:`. Its
-persisting preview (a write that saves, `form_saveForm`, an auto-save session) is measured against
-the empty document, not the session's data: a save held for review leaves the previous record's
-values in the session, which are not what the next save overwrites. `summary.unsavedIncluded` is
-then left out. A create form's write that does not save is still a diff of the session.
+has `target.creates: true` on every call. When the preview persists (a write that saves,
+`form_saveForm`, an auto-save session), the text starts the target with `creates a new record:`
+and the change is measured against the empty document, not the session's data: a save held for
+review leaves the previous record's values in the session, which are not what the next save
+overwrites. `summary.unsavedIncluded` and `summary.defaultsStored` are then left out (the defaults
+the form fills appear in the changes as added paths). A create form's write that does not save is
+still a diff of the session, with neither the text prefix nor the empty-document measure.
 
 A save stores what was reviewed: a form preview carries `revision`, the session's state it was
 computed on (`FormSession.revision`: unique to the session, changed by every write, reload and
