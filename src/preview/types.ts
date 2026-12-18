@@ -2,8 +2,11 @@
 export const PREVIEW_MAX_DEFAULT_PATHS = 10
 
 export interface ChangePreview {
-  /** `destructive`: the form's write declares destructiveHint (a save publishes, deletes or cannot be undone) */
-  target: { title?: string, label?: string, draft?: boolean, destructive?: boolean }
+  /**
+   * `destructive`: the form's write declares destructiveHint (a save publishes, deletes or cannot be undone).
+   * `creates`: a create form (no readOperation); its persisting preview is the new record against the empty document.
+   */
+  target: { title?: string, label?: string, draft?: boolean, creates?: boolean, destructive?: boolean }
   summary: {
     fields: { changed: number, added: number, removed: number }
     lines: { added: number, removed: number, unchanged: number }

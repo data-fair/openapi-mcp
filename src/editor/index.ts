@@ -143,12 +143,15 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         const previewed = await session.preview(toolName, args)
         // the session's own schema: what its form validates, refs and readOnly included
         const schema: JsonSchema | undefined = session.layout?.compiledLayout?.schema
-        const diff = diffValues(previewed.before, previewed.after, schema)
-        const [label, live] = await reads
         const persists = previewed.saves || args.save === true || args.save === 'true' || session.saveMode === 'auto'
+        // a create form's save adds a record: measured against the empty document, whatever the
+        // unsaved draft of the session (a held save leaves the previous record's values in it)
+        const creates = !ops.read && persists
+        const diff = diffValues(creates ? {} : previewed.before, previewed.after, schema)
+        const [label, live] = await reads
         const defaults: string[] = persists && Array.isArray(previewed.defaultsStored) ? previewed.defaultsStored : []
         return {
-          target: { title, ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}), ...(op.agent.annotations?.destructiveHint === true ? { destructive: true } : {}) },
+          target: { title, ...(!ops.read ? { creates: true } : {}), ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}), ...(op.agent.annotations?.destructiveHint === true ? { destructive: true } : {}) },
           summary: {
             fields: diff.fields,
             lines: diff.lines,
@@ -162,7 +165,7 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
             // live; anything else the form would strip from it is. A reload's after is the form
             // the reload builds, every fill included: live is filled the same way
             ...(live ? { equalsLive: sameValue(withoutReadOnly(previewed.after, schema), withoutReadOnly(toolName === `${FORM_PREFIX}reloadForm` ? asLoaded(session, live.value) : normalized(session, live.value), schema)) } : {}),
-            ...(previewed.saves ? { unsavedIncluded: previewed.unsavedIncluded } : {}),
+            ...(previewed.saves && !creates ? { unsavedIncluded: previewed.unsavedIncluded } : {}),
             // hidden from the change as the form holds them, but written by the save: disclosed
             ...(defaults.length ? { defaultsStored: { count: defaults.length, paths: defaults.slice(0, PREVIEW_MAX_DEFAULT_PATHS) } } : {})
           },

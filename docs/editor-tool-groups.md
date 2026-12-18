@@ -142,6 +142,13 @@ since the real call decides again when it runs and a shared session may have cha
 for every write of an auto-save session; `false` only for a write without `save` and for
 `form_reloadForm`, which cannot store whatever the session's state.
 
+A create form (an editor operation without `readOperation`; its session empties after each save)
+has `target.creates: true`, and the text starts the target with `creates a new record:`. Its
+persisting preview (a write that saves, `form_saveForm`, an auto-save session) is measured against
+the empty document, not the session's data: a save held for review leaves the previous record's
+values in the session, which are not what the next save overwrites. `summary.unsavedIncluded` is
+then left out. A create form's write that does not save is still a diff of the session.
+
 A save stores what was reviewed: a form preview carries `revision`, the session's state it was
 computed on (`FormSession.revision`: unique to the session, changed by every write, reload and
 completed save, not by a read or a preview). A form tool call whose MCP request carries

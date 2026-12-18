@@ -56,7 +56,7 @@ function renderChange (c: Change): string {
 
 /** A short text rendering of a preview, for a client that reads no structured content. */
 export function renderPreview (p: ChangePreview): string {
-  const target = [p.target.title, p.target.label && `"${p.target.label}"`, p.target.draft && '(draft)'].filter(Boolean).join(' ')
+  const target = [p.target.creates && 'creates a new record:', p.target.title, p.target.label && `"${p.target.label}"`, p.target.draft && '(draft)'].filter(Boolean).join(' ')
   const { fields, lines } = p.summary
   const facts = [
     p.summary.noChange ? 'no change' : `${fields.changed} changed, ${fields.added} added, ${fields.removed} removed fields; ${lines.added} lines added, ${lines.removed} removed, ${lines.unchanged} unchanged`,

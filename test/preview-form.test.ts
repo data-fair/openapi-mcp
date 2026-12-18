@@ -429,3 +429,26 @@ describe('a form call carries the revision its preview was computed on', () => {
     assert.equal(f.calls.filter(c => c.method === 'PUT').length, 2)
   })
 })
+
+describe('preview_change of a create form', () => {
+  it('a create form previews a creation, not a diff against the unsaved draft', async () => {
+    const create = structuredClone(doc) as any
+    const put = create.paths['/items/{id}/draft'].put
+    put['x-agent'].editor = {}
+    const toolSet = await fixture(create).open()
+    const set = await call(toolSet, 'form_setData', { form: 'item', id: 'new', data: { title: 'A' } })
+    assert.equal(set.isError, undefined, set.text)
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'new', data: { title: 'B' }, save: true } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.target.creates, true)
+    assert.deepEqual(r.structuredContent.changes, [{ path: '/title', title: 'Title', kind: 'value', after: 'B' }])
+    assert.match(r.content?.[0]?.text ?? r.text, /creates a new record/)
+    // a write that does not save stays a diff of the session (the draft A)
+    const draft: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'new', data: { title: 'B' } } })
+    assert.deepEqual(draft.structuredContent.changes.map((c: any) => c.before), ['A'])
+    assert.equal(draft.structuredContent.target.creates, true)
+    // an edit form is never a creation
+    const edit: any = await call(await fixture().open(), 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: 'X', save: true } })
+    assert.equal(edit.structuredContent.target.creates, undefined)
+  })
+})
