@@ -446,9 +446,23 @@ describe('preview_change of a create form', () => {
     // a write that does not save stays a diff of the session (the draft A)
     const draft: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'new', data: { title: 'B' } } })
     assert.deepEqual(draft.structuredContent.changes.map((c: any) => c.before), ['A'])
+    assert.doesNotMatch(draft.content?.[0]?.text ?? draft.text, /creates a new record/)
     assert.equal(draft.structuredContent.target.creates, true)
     // an edit form is never a creation
     const edit: any = await call(await fixture().open(), 'preview_change', { tool: 'form_setFieldValue', arguments: { form: 'item', id: 'i1', path: '/title', value: 'X', save: true } })
     assert.equal(edit.structuredContent.target.creates, undefined)
+  })
+
+  it('the defaults of a create form appear once, in the changes', async () => {
+    const create = structuredClone(doc) as any
+    const put = create.paths['/items/{id}/draft'].put
+    put['x-agent'].editor = {}
+    put.requestBody.content['application/json'].schema = { ...ITEM_SCHEMA, properties: { ...ITEM_SCHEMA.properties, fluid: { type: 'boolean', title: 'Full width', default: false } } }
+    const toolSet = await fixture(create).open()
+    const r: any = await call(toolSet, 'preview_change', { tool: 'form_setData', arguments: { form: 'item', id: 'new', data: { title: 'B' }, save: true } })
+    assert.equal(r.isError, undefined, r.text)
+    assert.equal(r.structuredContent.summary.defaultsStored, undefined)
+    assert.equal(r.structuredContent.changes.filter((c: any) => c.path === '/fluid').length, 1)
+    assert.doesNotMatch(r.content?.[0]?.text ?? r.text, /also stores/)
   })
 })

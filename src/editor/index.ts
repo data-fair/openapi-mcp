@@ -149,7 +149,8 @@ export async function buildEditorGroup (entries: EditorEntry[], ctx: EditorConte
         const creates = !ops.read && persists
         const diff = diffValues(creates ? {} : previewed.before, previewed.after, schema)
         const [label, live] = await reads
-        const defaults: string[] = persists && Array.isArray(previewed.defaultsStored) ? previewed.defaultsStored : []
+        // measured against {}, the defaults the form fills are already added paths of the changes
+        const defaults: string[] = persists && !creates && Array.isArray(previewed.defaultsStored) ? previewed.defaultsStored : []
         return {
           target: { title, ...(!ops.read ? { creates: true } : {}), ...(typeof label?.value === 'string' ? { label: label.value } : {}), ...(ops.live ? { draft: true } : {}), ...(op.agent.annotations?.destructiveHint === true ? { destructive: true } : {}) },
           summary: {
